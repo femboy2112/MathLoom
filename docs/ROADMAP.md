@@ -12,6 +12,9 @@ Goal: connect a real interactive editor to the shared semantic IR and observer
 runtime, not a better-looking hard-coded demo. Deliver a coherent, demoable
 vertical slice with durable artifacts and reversible milestones.
 
+See [the checkpoint record](FIRST_THREAD.md) for implementation evidence and
+the current verdict on each gate.
+
 ### Gate A — recover and harden the semantic kernel
 - Re-run baseline and record toolchain, test coverage, environment limitations.
 - Preserve versioned canonical JSON and exact arithmetic; extend format with
