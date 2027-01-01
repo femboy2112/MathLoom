@@ -1,6 +1,27 @@
 # Implementation status
 
-## FIRST THREAD
+## WEFT
+
+- Canonical v3 definitions, digest-pinned instances, and explicit typed named
+  ports. V1 and v2 remain readable and canonical in their original encodings.
+- Group and ungroup preserve a consecutive eager schedule and return a path
+  mapping. Nested inference keeps original domain obligations. Portable
+  bundles, reuse with separate bindings, and same-interface revisions are
+  available in the connected editor.
+- Chronological nested trace instrumentation, independent scope closure,
+  trusted finite rule checks, and separate boundary retention. The local
+  observatory streams live records and displays the authoritative final ledger.
+- Reusable two-dimensional matrix application with exact cells and coordinates,
+  named outputs, and finite squared-length evidence in the browser.
+
+The editor can revise operations directly inside a selected box. Full nested
+graph editing and interface migration remain open. Delivery is bounded and
+best-effort, with an explicit cutoff for interrupted subscribers. Durable
+stream replay, formal proof checking, additional typed numerical backends, and
+multi-user deployment remain separate work. Human newcomer and screen-reader
+sessions are still needed. See WEFT_CHECKPOINTS.md for tested outcomes.
+
+## FIRST THREAD record
 
 - Exact typed execution with 36 fixed primitive contracts, seven generic
   operation IDs, and 92 concrete palette signatures. Typed products and
@@ -16,10 +37,10 @@
   dependency checks. Resource bounds, invalid carry, and cancellation preserve
   accepted evidence with an explicit completion status.
 
-The editor uses one acyclic semantic graph. Formula blocks contain nested
+At that checkpoint the editor used one acyclic semantic graph. Formula blocks contained nested
 typed expressions. Reusable graph subgraphs, versioned nested event paths,
 streaming evidence delivery to browsers, user-defined proof rules, formal proof
-integration, and scientific numerical backends remain open. The local runtime
+integration, and scientific numerical backends remained open. The local runtime
 uses cooperative process-local bounds. Large response serialization and any
 multi-user deployment need separate design and verification.
 
