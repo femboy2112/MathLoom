@@ -140,7 +140,28 @@ use, screen readers, contrast, mobile touch, failure recovery, slow computations
 and verification that displayed equations and values correspond to the actual
 semantic graph. No persona-based gate restricts access to functionality.
 
-## Included local UI exploration
+## FIRST THREAD local workbench
+
+Start the workbench with `python3 -m mathloom.workbench`. The same document
+powers the diagram, exact values, sampled plots, and inspector. The palette
+uses the kernel catalog. A click, tap, or keyboard activation can select a
+source output and connect it to a compatible input. Explicit converters remain
+visible in the diagram. Undo and redo cover edits. Save includes exact input
+text, layout, and watch settings. Inspect can export only the canonical IR.
+
+Formula blocks compile restricted arithmetic and registered calls to typed
+terms. They support editing and inspection of the nested expression. Graph-level
+encapsulation, with explicit ports and preserved domain and chronology, is a
+separate semantic milestone. The workbench currently runs each complete
+diagram with a cooperative budget and supersedes results when values change.
+
+Desktop and 390-pixel touch browser flows cover creating and editing a line,
+parameter changes, typed wire refusal and repair, saved-file round trips,
+Collatz trajectory and carry, and finite evidence inspection. These are
+functional tests. Newcomer task observation and assistive-technology sessions
+remain release gates.
+
+## Standalone bootstrap concept
 
 The standalone HTML demo is a design/interaction concept, with three fixed
 templates (line, parabola, accelerated Collatz), editable inputs, original
@@ -152,8 +173,5 @@ no arbitrary nodes/wires/custom forms, persistence, solver suite or generic proo
 interface. Production UI should consume the versioned semantic IR and actual
 processor evidence, not hard-code property labels per template.
 
-The UI model is syntax-checked and tested with the included Node test; native
-browser render and interaction testing was attempted but the installed Chromium
-wrapper had no browser binary. Visual layout, real browser input and accessibility
-behavior therefore remain unverified in this workspace. Validate at desktop and
-mobile sizes with a working browser before adopting the design.
+The included Node test continues to exercise the concept's computation model.
+The separate Chromium suite targets the integrated workbench.

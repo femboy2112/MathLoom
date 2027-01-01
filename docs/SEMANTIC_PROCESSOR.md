@@ -43,9 +43,11 @@ A watch is more than a Boolean predicate. A production specification needs:
 - output: truth status, evidence class, witnesses, provenance and remaining
   obligations.
 
-The current prototype implements selected value/transition observations,
-`all` and `terminal`, and exact Python predicates registered by trusted code.
-It does not parse arbitrary property forms or certify user-provided frames.
+FIRST THREAD compiles declarative schema 1 watches against a closed, typed
+registry of sources, frames, predicates, and `all` or `terminal` selectors.
+Run events carry an ordinal and stable subject/index key, plus their origin.
+The origin selector distinguishes live execution, projection from a trace value,
+and a completed source value. The Python API also supports trusted callbacks.
 
 ## Reference frames and reduction
 
@@ -88,11 +90,13 @@ a chronological event: the dyadic expenditure parity and the ternary landing
 residue. It does not establish trajectory convergence, and it does not require
 a universal monotonic descent claim.
 
-The prototype checks the exact identity and this transported cross-property
-relation independently for each completed transition. A mutated relation (the
-opposite residue for each parity) is explicitly rejected in tests. A future
-rule engine should discharge the modular consequence from the identity using
-checked algebra, while retaining the raw measured/derived views.
+The processor checks the exact identity and the transported relation
+independently. A versioned rule joins evidence on the same event key and derives
+the expected residue from a checked identity in the native frame. The ledger
+retains both measured and derived results, the rule assumptions and its scope.
+Tests exercise a mutated relation and a mutated transport whose result can still
+pass the target predicate. Missing prerequisites and incomplete scopes remain
+visible in rule status.
 
 ## Verdict semantics
 
@@ -116,12 +120,15 @@ if the user instead asks a formal empty-domain question.
 
 Keep actual run outcomes separate (normal halt/window completion, convergence,
 explicit user stop, resource budget, mathematical undefinedness, backend error).
-The prototype distinguishes expected execution errors and normal completion
-only; it does not implement timeout, cancellation or a complete halt taxonomy.
+Current workbench runs distinguish normal completion, expected mathematical
+undefinedness, cooperative budget exhaustion, and cancellation. Passive
+retention limits can leave observation coverage incomplete while the exact
+calculation completes. A retained counterexample still refutes its stated
+all-event property.
 
 ## Acceptance tests
 
-Existing prototype: 12 observer tests plus the previous 16 semantic tests.
+The observer suite covers the bootstrap controls and the live, typed runtime.
 - Positive controls: odd-positive Collatz states, exact carry identity, ternary
   nonzero residues, terminal 1 at window 5.
 - Negative/mutation: strict chronological descent fails at 7→11; opposite
@@ -134,16 +141,12 @@ Existing prototype: 12 observer tests plus the previous 16 semantic tests.
   transport itself certified.
 - Names: prevent collisions with derived trace observation paths.
 
-Next:
-1. Add typed declarative watch IR with event selectors and observation coverage.
-2. Emit streaming internal node events with persistent chronological IDs; the
-   current Collatz trace is expanded only at node completion.
-3. Use reference-frame metadata and transport checks, property-rule graph with
-   scope/proof references, noncommutative and lossy-transform counterexamples.
-4. Add multi-input/time joins, quantifiers, interval predicates, unknown conditions,
-   prerequisite proof discharge and trace-aware rewrite testing.
-5. Separate finite run reports from formal proof certificates, resource guard,
-   explainable instrumentation selection, inspector and immutable event export.
+The next event-format experiment is versioned paths for typed subgraph calls
+and nested trace-producing terms. The current live hook covers root trace and
+replay calls. The local API returns the bounded report after execution. A live
+browser protocol needs explicit delivery, retention, cancellation, and resume
+semantics. Multi-input/time joins and formal proof checking remain research
+tracks.
 
 This architecture provides Nous with rich learning data: which properties were
 preserved, under which transformation and conditions, where the first failure

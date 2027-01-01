@@ -1,149 +1,398 @@
-"""Typed expression IR and conservative exact polynomial analysis over Q."""
+"""Typed expressions, exact evaluation, and conservative composition analysis."""
+
 import ast
 from dataclasses import dataclass
 from fractions import Fraction
-from .core import Q, PRIMITIVES, valid
+from types import MappingProxyType
+
+from .budget import checkpoint as check_budget
+from .core import check_value
+from .execution import instrument
+from .primitives import resolve_primitive
+from .sorts import BOOL, INT, NAT, ODD, POS, Q, Sort, known, valid
+
+
+MAX_TERM_DEPTH = 64
+MAX_LITERAL_DIGITS = 1000
+
 
 @dataclass(frozen=True)
 class Term:
-    sort: str
+    sort: Sort
     kind: str
     value: object
     args: tuple = ()
 
+
+_INTEGER_LITERALS = {"nat": NAT, "integer": INT, "positive": POS, "odd": ODD}
+
+
 def parse(source, inputs):
-    if len(source) > 4000:
-        raise ValueError("expression too long for prototype")
-    root = ast.parse(source, mode="eval").body
-    binary = {ast.Add:"add", ast.Sub:"sub", ast.Mult:"mul", ast.Div:"div"}
+    if not isinstance(source, str) or len(source) > 4000:
+        raise ValueError("invalid expression or expression too long")
+    try:
+        root = ast.parse(source, mode="eval").body
+    except (SyntaxError, RecursionError) as exc:
+        raise ValueError("invalid expression syntax") from exc
+    binary = {ast.Add: "add", ast.Sub: "sub", ast.Mult: "mul", ast.Div: "div"}
 
     def call(name, args):
-        if name not in PRIMITIVES:
-            raise ValueError(f"unknown primitive: {name}")
-        p = PRIMITIVES[name]
-        if tuple(a.sort for a in args) != p.inputs:
-            raise TypeError(f"{name}: expected {p.inputs}, got {tuple(a.sort for a in args)}")
-        return Term(p.output, "call", name, tuple(args))
+        primitive = resolve_primitive(name, (arg.sort for arg in args))
+        return Term(primitive.output, "call", name, args)
 
-    def walk(n):
-        if isinstance(n, ast.Constant) and type(n.value) is int:
-            return Term(Q, "constant", Fraction(n.value))
-        if isinstance(n, ast.Name) and n.id in inputs:
-            return Term(inputs[n.id], "input", n.id)
-        if isinstance(n, ast.BinOp) and type(n.op) in binary:
-            return call(binary[type(n.op)], [walk(n.left),walk(n.right)])
-        if isinstance(n, ast.UnaryOp) and type(n.op) is ast.USub:
-            return call("neg", [walk(n.operand)])
-        if isinstance(n, ast.Call) and isinstance(n.func,ast.Name) and not n.keywords:
-            return call(n.func.id,[walk(a) for a in n.args])
-        raise ValueError(f"unsupported syntax: {type(n).__name__}")
+    def literal(name, arg):
+        sign = 1
+        if isinstance(arg, ast.UnaryOp) and isinstance(arg.op, ast.USub):
+            arg, sign = arg.operand, -1
+        sort = _INTEGER_LITERALS[name]
+        if not isinstance(arg, ast.Constant) or type(arg.value) is not int:
+            raise ValueError(f"{name} requires one integer literal")
+        number = sign * arg.value
+        if len(str(number)) > MAX_LITERAL_DIGITS:
+            raise ValueError("integer literal exceeds the document digit limit")
+        if not valid(sort, number):
+            raise ValueError(f"{number} does not belong to {sort}")
+        return Term(sort, "constant", number)
+
+    def walk(node, depth=0):
+        if depth > MAX_TERM_DEPTH:
+            raise ValueError("expression is too deep")
+        if isinstance(node, ast.Constant):
+            if type(node.value) is int:
+                if len(str(node.value)) > MAX_LITERAL_DIGITS:
+                    raise ValueError("integer literal exceeds the document digit limit")
+                return Term(Q, "constant", Fraction(node.value))
+            if type(node.value) is bool:
+                return Term(BOOL, "constant", node.value)
+        if isinstance(node, ast.Name) and node.id in inputs:
+            return Term(inputs[node.id], "input", node.id)
+        if isinstance(node, ast.BinOp) and type(node.op) in binary:
+            return call(binary[type(node.op)], (walk(node.left, depth+1), walk(node.right, depth+1)))
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return call("neg", (walk(node.operand, depth+1),))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
+            name = node.func.id
+            if name in _INTEGER_LITERALS:
+                if len(node.args) != 1:
+                    raise ValueError(f"{name} requires one integer literal")
+                return literal(name, node.args[0])
+            return call(name, tuple(walk(arg, depth+1) for arg in node.args))
+        raise ValueError(f"unsupported syntax: {type(node).__name__}")
+
     return walk(root)
 
-def evaluate(t, values):
-    if t.kind == "constant":
-        return t.value
-    if t.kind == "input":
-        v = values[t.value]
-        if not valid(t.sort,v):
-            raise TypeError(f"{t.value}: expected {t.sort}")
-        return v
-    return PRIMITIVES[t.value].run(*(evaluate(a,values) for a in t.args))
 
-# Sparse polynomials in ordered indeterminates; exact coefficients.
-def clean(p): return {m:c for m,c in p.items() if c}
+def _validate_term(term, inputs, depth=0):
+    if depth > MAX_TERM_DEPTH or not isinstance(term, Term) or type(term.args) is not tuple:
+        raise ValueError("invalid or too-deep term")
+    if term.kind == "constant":
+        if (term.args or term.sort not in (Q, NAT, INT, POS, ODD, BOOL)
+                or not valid(term.sort, term.value)):
+            raise ValueError("invalid typed constant")
+        return
+    if term.kind == "input":
+        if term.args or term.value not in inputs or inputs[term.value] != term.sort:
+            raise ValueError("input sort mismatch")
+        return
+    if term.kind != "call":
+        raise ValueError("unknown term kind")
+    for arg in term.args:
+        _validate_term(arg, inputs, depth+1)
+    primitive = resolve_primitive(term.value, (arg.sort for arg in term.args))
+    if primitive.output != term.sort:
+        raise ValueError("primitive output sort mismatch")
 
-def add(p,q,sign=1):
-    out = dict(p)
-    for m,c in q.items():
-        out[m] = out.get(m,Fraction(0))+sign*c
-    return clean(out)
 
-def mul(p,q):
-    out = {}
-    if len(p)*len(q) > 20000:
-        raise OverflowError("polynomial work budget")
-    for a,x in p.items():
-        for b,y in q.items():
-            m = tuple(i+j for i,j in zip(a,b))
-            out[m] = out.get(m,Fraction(0))+x*y
-    return clean(out)
+def evaluate(term, values, *, on_trace_event=None, checkpoint=None):
+    check_budget()
+    if checkpoint is not None and checkpoint is not check_budget:
+        checkpoint()
+    if term.kind == "constant":
+        check_value(term.value)
+        return term.value
+    if term.kind == "input":
+        value = values[term.value]
+        check_value(value)
+        if not valid(term.sort, value):
+            raise TypeError(f"{term.value}: expected {term.sort}")
+        return value
+    primitive = resolve_primitive(term.value, (arg.sort for arg in term.args))
+    args = tuple(evaluate(arg, values, checkpoint=checkpoint) for arg in term.args)
+    with instrument(on_trace_event=on_trace_event, checkpoint=checkpoint):
+        return primitive.run(*args)
 
-@dataclass
+
+# Sparse polynomials in a fixed ordering of the rational variables.
+MAX_TERMS = 512
+MAX_DEGREE = 128
+MAX_COEFFICIENT_BITS = 4096
+
+
+class _NormalizationLimit(Exception):
+    pass
+
+
+def _bounded_coefficient(value):
+    if max(value.numerator.bit_length(), value.denominator.bit_length()) > MAX_COEFFICIENT_BITS:
+        raise _NormalizationLimit
+    return value
+
+
+def _clean(poly):
+    result = {monomial: value for monomial, value in poly.items() if value}
+    if len(result) > MAX_TERMS:
+        raise _NormalizationLimit
+    for value in result.values():
+        _bounded_coefficient(value)
+    return result
+
+
+def _add(left, right, sign=1):
+    check_budget(work=len(left)+len(right)+1)
+    result = dict(left)
+    for monomial, coefficient in right.items():
+        result[monomial] = result.get(monomial, Fraction(0)) + sign*coefficient
+    return _clean(result)
+
+
+def _mul(left, right):
+    work = len(left)*len(right)
+    if work > 20_000 or (left and right
+                          and max(map(sum, left)) + max(map(sum, right)) > MAX_DEGREE):
+        raise _NormalizationLimit
+    check_budget(work=work+1)
+    result = {}
+    for a, x in left.items():
+        for b, y in right.items():
+            monomial = tuple(i+j for i, j in zip(a, b))
+            result[monomial] = _bounded_coefficient(result.get(monomial, Fraction(0)) + x*y)
+            if len(result) > MAX_TERMS:
+                raise _NormalizationLimit
+    return _clean(result)
+
+
+@dataclass(frozen=True)
+class _RationalForm:
+    numerator: dict
+    denominator: dict
+
+
+@dataclass(frozen=True)
+class _ProductForm:
+    first: object
+    second: object
+
+
+@dataclass(frozen=True)
 class Analysis:
-    sort: str
-    obligations: tuple[str,...]
+    sort: Sort
+    obligations: tuple[str, ...]
     polynomial: dict | None
     degree: int | None
     affine: str
     linear: str
     constant: str
-    dependencies: tuple[str,...] | None
+    dependencies: tuple[str, ...] | None
     rationale: str
+    conditional_polynomial: dict | None
+    domain_status: str
+    variables: tuple[str, ...]
+    fixed_inputs: dict
 
-def characterize(t, inputs):
-    names = tuple(inputs)
-    zero = (0,)*len(names)
-    def rec(node):
-        if node.kind == "constant":
-            return clean({zero:node.value}), []
-        if node.kind == "input":
-            if node.sort != Q: return None,[]
-            monomial = tuple(int(n==node.value) for n in names)
-            return {monomial:Fraction(1)},[]
-        p = PRIMITIVES[node.value]
-        children = [rec(a) for a in node.args]
-        polys = [a for a,_ in children]
-        obligations = [x for _,xs in children for x in xs]
-        if p.transfer == "div":
-            if polys[1] is None or any(m != zero for m in polys[1]):
-                obligations.append("denominator nonzero")
-                return None,obligations
-            c = polys[1].get(zero,Fraction(0))
-            if c == 0:
-                return None,obligations+["unsatisfiable: denominator identically zero"]
-            return (None if polys[0] is None else
-                    clean({m:v/c for m,v in polys[0].items()})),obligations
-        if p.domain != "total":
-            obligations.append(f"{p.id}: {p.domain}")
-        if any(x is None for x in polys):
-            return None,obligations
-        a = polys[0] if polys else {}
-        b = polys[1] if len(polys)>1 else {}
+
+class _Analyzer:
+    def __init__(self, inputs, fixed_inputs=None):
+        self.fixed_inputs = {} if fixed_inputs is None else dict(fixed_inputs)
+        if not set(self.fixed_inputs) <= set(inputs):
+            raise ValueError("fixed analysis inputs must be declared inputs")
+        for name, value in self.fixed_inputs.items():
+            check_value(value)
+            if not valid(inputs[name], value):
+                raise TypeError(f"fixed analysis input {name}: expected {inputs[name]}")
+        free = {name: sort for name, sort in inputs.items() if name not in self.fixed_inputs}
+        self.names = tuple(name for name, sort in free.items() if sort == Q)
+        self.all_rational = len(self.names) == len(free)
+        self.zero = (0,) * len(self.names)
+        self.one = {self.zero: Fraction(1)}
+        self.values = {
+            name: _RationalForm({tuple(int(i == j) for i in range(len(self.names))): Fraction(1)},
+                                self.one)
+            for j, name in enumerate(self.names)
+        }
+        for name, value in self.fixed_inputs.items():
+            if inputs[name] == Q:
+                self.values[name] = self._constant(value)
+        self.obligations = []
+        self.unsatisfiable = False
+
+    def _constant(self, value):
         try:
-            if p.transfer == "id": return a,obligations
-            if p.transfer == "add": return add(a,b),obligations
-            if p.transfer == "sub": return add(a,b,-1),obligations
-            if p.transfer == "neg": return clean({m:-c for m,c in a.items()}),obligations
-            if p.transfer == "mul": return mul(a,b),obligations
-        except OverflowError:
-            pass
-        return None,obligations
+            return _RationalForm(_clean({self.zero: Fraction(value)}), self.one)
+        except _NormalizationLimit:
+            return None
 
-    poly, obs = rec(t)
-    # These are morphism claims on the full rational vector-space domain.
-    if poly is None or obs or t.sort != Q or any(s!=Q for s in inputs.values()):
-        return Analysis(t.sort,tuple(obs),poly,None,"unknown","unknown","unknown",None,
-                        "no full-domain polynomial certificate; preserve obligations")
-    degree = max((sum(m) for m in poly),default=0)
-    deps = tuple(n for i,n in enumerate(names) if any(m[i]>0 for m in poly))
-    yesno = lambda x: "proved" if x else "refuted"
-    return Analysis(Q,(),poly,degree,yesno(degree<=1),
-                    yesno(degree<=1 and poly.get(zero,0)==0),
-                    yesno(degree==0),deps,
-                    "exact sparse polynomial normalization over Q; zero polynomial degree convention 0")
+    def _normalize(self, numerator, denominator):
+        """Find an exact polynomial quotient within this bounded fragment."""
+        if denominator == self.one:
+            return _RationalForm(numerator, denominator)
+        if len(denominator) == 1 and self.zero in denominator:
+            factor = denominator[self.zero]
+            return _RationalForm(_clean({m: c/factor for m, c in numerator.items()}), self.one)
+        lead = max(denominator)
+        remaining = numerator
+        quotient = {}
+        steps = 0
+        while remaining:
+            steps += 1
+            if steps > MAX_TERMS:
+                raise _NormalizationLimit
+            top = max(remaining)
+            exponent = tuple(a-b for a, b in zip(top, lead))
+            if min(exponent, default=0) < 0:
+                return _RationalForm(numerator, denominator)
+            coefficient = remaining[top]/denominator[lead]
+            quotient[exponent] = coefficient
+            remaining = _add(remaining, _mul({exponent: coefficient}, denominator), -1)
+        return _RationalForm(_clean(quotient), self.one)
+
+    def _divide(self, numerator, divisor, location):
+        if divisor is not None and not divisor.numerator:
+            self.unsatisfiable = True
+            self.obligations.append(f"{location}: unsatisfiable: denominator identically zero")
+            return None
+        if divisor is None or set(divisor.numerator) != {self.zero}:
+            self.obligations.append(f"{location}: denominator nonzero")
+        if numerator is None or divisor is None:
+            return None
+        return self._normalize(_mul(numerator.numerator, divisor.denominator),
+                               _mul(numerator.denominator, divisor.numerator))
+
+    def expression(self, term, values, location):
+        check_budget()
+        if term.kind == "constant":
+            return self._constant(term.value) if term.sort == Q else None
+        if term.kind == "input":
+            return values.get(term.value)
+        primitive = resolve_primitive(term.value, (arg.sort for arg in term.args))
+        arguments = [self.expression(arg, values, f"{location}.args.{index}")
+                     for index, arg in enumerate(term.args)]
+        transfer = primitive.transfer
+        try:
+            if transfer == "div":
+                return self._divide(*arguments, f"{location}.args.1")
+            if transfer == "recip":
+                return self._divide(_RationalForm(self.one, self.one), arguments[0],
+                                    f"{location}.args.0")
+            if primitive.domain != "total":
+                self.obligations.append(f"{location}: {primitive.id}: {primitive.domain}")
+            if transfer == "id":
+                return arguments[0]
+            if transfer == "pair":
+                return _ProductForm(*arguments)
+            if transfer in ("first", "second") and isinstance(arguments[0], _ProductForm):
+                return getattr(arguments[0], transfer)
+            if not all(isinstance(arg, _RationalForm) for arg in arguments):
+                return None
+            if transfer == "neg":
+                value = arguments[0]
+                return _RationalForm({m: -c for m, c in value.numerator.items()}, value.denominator)
+            if transfer in ("add", "sub", "mul"):
+                a, b = arguments
+                denominator = _mul(a.denominator, b.denominator)
+                if transfer == "mul":
+                    numerator = _mul(a.numerator, b.numerator)
+                else:
+                    numerator = _add(_mul(a.numerator, b.denominator),
+                                     _mul(b.numerator, a.denominator),
+                                     1 if transfer == "add" else -1)
+                return self._normalize(numerator, denominator)
+        except _NormalizationLimit:
+            return None
+        return None
+
+    def report(self, sort, value):
+        obligations = tuple(self.obligations)
+        domain = "empty-domain" if self.unsatisfiable else "conditional" if obligations else "total"
+        polynomial = (value.numerator
+                      if isinstance(value, _RationalForm) and value.denominator == self.one else None)
+        if polynomial is None or obligations or sort != Q or not self.all_rational:
+            conditional = polynomial if obligations and not self.unsatisfiable else None
+            rationale = "No full-domain polynomial certificate. Original obligations remain in force."
+            if conditional is not None:
+                rationale = "exact polynomial value only where the original obligations hold"
+            return Analysis(sort, obligations, None, None, "unknown", "unknown", "unknown", None,
+                            rationale, conditional, domain, self.names, dict(self.fixed_inputs))
+        degree = max((sum(monomial) for monomial in polynomial), default=0)
+        dependencies = tuple(name for i, name in enumerate(self.names)
+                             if any(monomial[i] > 0 for monomial in polynomial))
+
+        def judgment(condition):
+            return "proved" if condition else "refuted"
+
+        return Analysis(sort, (), polynomial, degree, judgment(degree <= 1),
+                        judgment(degree <= 1 and polynomial.get(self.zero, 0) == 0),
+                        judgment(degree == 0), dependencies,
+                        "Exact sparse polynomial normalization over Q with zero polynomial degree 0.",
+                        None, domain, self.names, dict(self.fixed_inputs))
+
+
+def characterize(term, inputs):
+    analyzer = _Analyzer(inputs)
+    value = analyzer.expression(term, analyzer.values, "term")
+    return analyzer.report(term.sort, value)
+
+
+def analyze_diagram(diagram, *, fixed_inputs=None):
+    """Compose graph terms once per node, preserving even unused input obligations."""
+    analyzer = _Analyzer(diagram.inputs, fixed_inputs)
+    values = dict(analyzer.values)
+    for node in diagram.nodes:
+        bindings = {name: values.get(source) for name, source in node.wires.items()}
+        values[node.name] = analyzer.expression(node.box.term, bindings, node.name)
+    if isinstance(diagram.output, str):
+        return analyzer.report(diagram.output_sort, values.get(diagram.output))
+    return {name: analyzer.report(diagram.output_sort[name], values.get(source))
+            for name, source in diagram.output.items()}
+
 
 @dataclass(frozen=True)
 class Box:
     id: str
     inputs: dict
     term: Term
+
+    def __post_init__(self):
+        if type(self.id) is not str or not self.id:
+            raise ValueError("invalid box ID")
+        try:
+            self.id.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ValueError("box ID must be valid Unicode text") from exc
+        if not all(isinstance(name, str) and name.isidentifier() and known(sort)
+                   for name, sort in self.inputs.items()):
+            raise ValueError("invalid box input declarations")
+        object.__setattr__(self, "inputs", MappingProxyType(dict(self.inputs)))
+        _validate_term(self.term, self.inputs)
+
     def run(self, **values):
-        if set(values) != set(self.inputs) or not all(valid(t,values[n]) for n,t in self.inputs.items()):
+        return self.execute(values)
+
+    def execute(self, values, *, on_trace_event=None, checkpoint=None):
+        if set(values) != set(self.inputs):
             raise TypeError("box input contract violated")
-        return evaluate(self.term, values)
+        for name, sort in self.inputs.items():
+            check_value(values[name])
+            if not valid(sort, values[name]):
+                raise TypeError(f"box input {name}: expected {sort}")
+        return evaluate(self.term, values, on_trace_event=on_trace_event, checkpoint=checkpoint)
+
     @property
-    def output(self): return self.term.sort
-    def analyze(self): return characterize(self.term,self.inputs)
+    def output(self):
+        return self.term.sort
+
+    def analyze(self):
+        return characterize(self.term, self.inputs)
+
 
 def compile_box(id, inputs, source):
-    return Box(id,dict(inputs),parse(source,inputs))
+    return Box(id, inputs, parse(source, inputs))

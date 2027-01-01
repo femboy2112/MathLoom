@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Mathloom Workbench</title>
+  <link rel="stylesheet" href="/workbench.css">
+  <script type="module" src="/workbench.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#diagram-title">Skip to diagram</a>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Mathloom home">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span>Mathloom</span>
+    </a>
+    <div class="document-actions">
+      <label class="sr-only" for="example-select">Example</label>
+      <select id="example-select" aria-label="Example"></select>
+      <button class="icon-button" id="undo" type="button" title="Undo" aria-label="Undo">↶</button>
+      <button class="icon-button" id="redo" type="button" title="Redo" aria-label="Redo">↷</button>
+    </div>
+    <div class="file-actions">
+      <button id="load" type="button">Open file</button>
+      <input id="open-file" type="file" accept=".json,application/json" hidden>
+      <button id="save" class="save-button" type="button">Save</button>
+    </div>
+  </header>
+  <div class="app">
+    <aside class="library" aria-labelledby="library-title">
+      <div class="library-heading">
+        <h2 id="library-title">Blocks</h2>
+      </div>
+      <div class="library-body" id="library-body">
+        <label class="sr-only" for="palette-search">Search blocks</label>
+        <input id="palette-search" class="search" type="search" placeholder="Find a block…" autocomplete="off">
+        <div id="palette"></div>
+      </div>
+    </aside>
+    <main id="workspace" tabindex="-1">
+      <section class="diagram-section" aria-labelledby="diagram-title">
+        <div class="section-header">
+          <div>
+            <h1 id="diagram-title" tabindex="-1">Workbench</h1>
+            <p id="diagram-subtitle">Loading the local kernel…</p>
+          </div>
+          <div class="diagram-actions">
+            <button id="mobile-blocks" type="button" aria-controls="library-body" aria-expanded="false">＋ Block</button>
+            <button id="cancel" type="button" hidden>Cancel run</button>
+            <button id="run" class="run-button" type="button"><span class="run-icon" aria-hidden="true"></span>Run</button>
+          </div>
+        </div>
+        <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
+        <div class="graph-panel">
+          <div class="graph-toolbar">
+            <span class="toolbar-label">Diagram</span>
+            <span id="wire-instruction">Choose an output, then an input to wire two blocks.</span>
+            <a class="plot-jump" href="#plot-title">Plot</a>
+            <button id="layout-reset" class="quiet-button" type="button">Reset layout</button>
+          </div>
+          <div id="graph-viewport" class="graph-viewport" tabindex="0" aria-label="Scrollable diagram canvas">
+            <div id="graph-stage" class="graph-stage">
+              <svg id="wires" aria-hidden="true"></svg>
+              <div id="nodes"></div>
+            </div>
+          </div>
+          <details class="text-equivalent">
+            <summary>Diagram as text</summary>
+            <div id="graph-text"></div>
+          </details>
+        </div>
+      </section>
+      <section class="plot-panel" aria-labelledby="plot-title">
+        <div class="plot-heading">
+          <div>
+          <h2 id="plot-title" tabindex="-1">Plot</h2>
+            <p id="plot-description"></p>
+          </div>
+          <span id="plot-label" class="figure-tag" hidden></span>
+        </div>
+        <div id="plot-controls" class="plot-controls"></div>
+        <div id="plot-quick"></div>
+        <div id="plot-area" class="plot-area"></div>
+        <details id="plot-table" class="text-equivalent" hidden>
+          <summary>Plot values as text</summary>
+          <div id="plot-table-content"></div>
+        </details>
+      </section>
+    </main>
+    <aside class="details-pane" aria-label="Values and inspection">
+      <section class="result-card" aria-labelledby="result-title">
+        <div class="result-heading">
+          <h2 id="result-title">Result</h2>
+          <span id="run-state" class="status-label" role="status">Connecting</span>
+        </div>
+        <output id="result" aria-live="polite">—</output>
+        <p id="result-caption"></p>
+      </section>
+      <div class="lenses" aria-label="Workbench view">
+        <button id="explore-tab" type="button" aria-controls="explore-panel" aria-pressed="true">Explore</button>
+        <button id="inspect-tab" type="button" aria-controls="inspect-panel" aria-pressed="false">Inspect</button>
+      </div>
+      <div id="explore-panel">
+        <section class="control-panel" aria-labelledby="inputs-title">
+          <div class="panel-heading">
+            <h2 id="inputs-title">Inputs</h2>
+            <button id="reset-inputs" class="quiet-button" type="button">Reset</button>
+          </div>
+          <div id="input-controls"></div>
+        </section>
+        <section id="selection" class="control-panel" aria-label="Selected block" hidden></section>
+      </div>
+      <div id="inspect-panel" hidden>
+        <section id="contract-panel" class="control-panel" aria-labelledby="contract-title">
+          <h2 id="contract-title">Contracts</h2>
+          <div id="contracts"></div>
+        </section>
+        <section class="control-panel" aria-labelledby="observatory-title">
+          <h2 id="observatory-title">Observatory</h2>
+          <div id="observatory"></div>
+        </section>
+      </div>
+    </aside>
+  </div>
+</body>
+</html>
