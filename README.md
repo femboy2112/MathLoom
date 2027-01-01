@@ -8,15 +8,27 @@ equations and see their effects, and inspect the properties and proof obligation
 that follow a mathematical computation. Category theory is the compositional
 foundation, not a prerequisite for using the tool.
 
-## Try the early prototype
+## Open the workbench
 
-Open [the standalone workbench demo](ui/Mathloom_workbench_demo.html) in a local
-browser (download the HTML file if viewing on GitHub). It demonstrates three
-fixed examples — line, parabola, accelerated Collatz — with adjustable values,
-live plots, and optional mathematical detail. It is an independent UI
-concept, not yet connected to the semantic kernel or a general graph editor.
+From a checkout, start the local server with Python 3.12 or later.
 
-The semantic kernel runs on Python 3.12, no external dependencies:
+```sh
+python3 -m mathloom.workbench
+```
+
+Open `http://127.0.0.1:3000`. Change the slope in **Line**, move the parameters in
+**Parabola**, or choose **Collatz** and change the step window. Select a block to
+see its inputs and output. Select an output port, then an input port to connect
+them. **Inspect** opens the contracts, chronological evidence, and reference
+frames. The editor uses the local exact kernel and works without an account or
+an internet connection.
+
+The [standalone concept](ui/Mathloom_workbench_demo.html) is also available as
+one offline HTML file with its original three fixed examples.
+
+## Verify the kernel and editor
+
+The semantic kernel and local server use the Python standard library.
 
 ```sh
 python3 -m unittest discover -s tests -v
@@ -28,7 +40,18 @@ python3 -m mathloom run examples/collatz.json --inputs '{"n":7,"a":[1,1,2,3,4],"
 ```
 
 The Collatz result should be 1. Exact rational inputs can use JSON strings
-(e.g. `"3/2"`); see the line example and document format.
+(e.g. `"3/2"`). See the line example and document format.
+
+The separate browser suite starts its own local server. Use a compatible
+system Chromium or install the Playwright Chromium build.
+
+```sh
+npm ci --prefix tests/browser
+npm exec --prefix tests/browser -- playwright install chromium
+npm test --prefix tests/browser
+```
+
+Set `CHROMIUM_PATH` to the executable path to use an installed Chromium.
 
 ## Architecture
 
@@ -47,19 +70,21 @@ The Collatz result should be 1. Exact rational inputs can use JSON strings
 - [Generalized characterization](docs/INFERENCE.md)
 - [Semantic processor](docs/SEMANTIC_PROCESSOR.md)
 - [Public workbench UX](docs/PUBLIC_WORKBENCH.md)
-- [Initial document format](docs/DOCUMENT_FORMAT.md)
+- [Canonical document format and migration](docs/DOCUMENT_FORMAT.md)
+- [Local workbench API](docs/WORKBENCH_API.md)
 - [Implementation roadmap / FIRST THREAD](docs/ROADMAP.md)
+- [FIRST THREAD checkpoints](docs/FIRST_THREAD.md)
 - [Actual status and limits](docs/STATUS.md)
-- [Raw test output](docs/TEST_RESULTS.txt)
+- [Bootstrap test output](docs/TEST_RESULTS.txt)
 - [Contributor and agent instructions](AGENTS.md)
 
 ## Current status
 
-Early executable specification, not a production editor or theorem-proving
-system. The prototype demonstrates typed exact computations, domain-aware
-classification, checked carry replay, property observations scoped to a
-finite run, and canonical graph interchange. Advanced science and mathematical
-research capabilities are roadmap goals, not solved mathematical problems.
+FIRST THREAD delivers an early local editor and executable specification. It
+supports typed exact computation, domain-aware characterization, checked carry
+replay, finite-run property observation, and canonical graph interchange.
+See the status file for the boundaries of editor composition, numerical
+rendering, and proof support.
 
 Public repository. License decision pending; publication alone does not grant
 a reuse license.
