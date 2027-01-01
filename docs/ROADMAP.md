@@ -90,3 +90,9 @@ At each gate: baseline and current tests, commit/branch, completed artifacts,
 known limitations, unresolved obligations, and next falsifiable acceptance
 check. If a gate is blocked, do not fake it; work on independent useful pieces,
 record access/pathway/probe boundaries and preserve reproducible state.
+
+## SECOND THREAD — WEFT
+
+The [independent review](FIRST_THREAD_REVIEW.md) reproduced FIRST THREAD and
+identified the [next integrated round](SECOND_THREAD.md): reusable hierarchical
+boxes, nested event identity/scope, live evidence and approachable reuse.

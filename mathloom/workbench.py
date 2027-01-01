@@ -228,10 +228,17 @@ def _sample_plot(diagram, inputs, spec):
         except (ValueError, ArithmeticError) as error:
             point["error"] = str(error)
         points.append(point)
-    result = {"input": name, "output": diagram.output, "status": "sampled", "points": points}
+    # Exact point samples do not establish continuity between them. Only the
+    # full-domain polynomial certificate in the selected rational slice licenses
+    # a connected polyline preview. Everything else remains visible as samples.
+    result = {"input": name, "output": diagram.output, "status": "sampled",
+              "connection": "samples-only", "points": points}
     try:
-        result["analysis"] = _wire(diagram.analyze(fixed_inputs={key: value for key, value in inputs.items()
-                                                               if key != name}))
+        analysis = diagram.analyze(fixed_inputs={key: value for key, value in inputs.items()
+                                                  if key != name})
+        result["analysis"] = _wire(analysis)
+        if analysis.domain_status == "total" and analysis.polynomial is not None:
+            result["connection"] = "continuous-polynomial"
     except (RunCancelled, ResourceLimit) as error:
         result["analysis_error"] = str(error)
     return result

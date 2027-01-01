@@ -207,3 +207,20 @@ test("390px touch layout exposes Collatz carry, frame, and counterexample eviden
   await page.getByRole("button", { name: "Add Multiply", exact: true }).tap();
   await card(page, "mul").waitFor();
 });
+
+test("unsampled pole uses exact points instead of a misleading connected curve", async (t) => {
+  const page = await pageFor(t, { width: 1440, height: 990 });
+  await page.locator("#example-select").selectOption("blank");
+  await exactResult(page, "2");
+  await page.getByRole("button", { name: "Add Formula", exact: true }).press("Enter");
+  await page.locator("#formula-expression").fill("1/(x-1/3)");
+  await page.locator("#formula-inputs").fill("x");
+  await page.getByRole("dialog").getByRole("button", { name: "Add formula", exact: true }).press("Enter");
+  await card(page, "formula").waitFor();
+  await wireWithKeyboard(page, "x", "formula", "x");
+  await page.locator("#selection").getByRole("button", { name: "Use as result", exact: true }).press("Enter");
+  await exactResult(page, "3/5");
+  await page.locator("#plot-area svg .plot-sample").first().waitFor();
+  assert.equal(await page.locator("#plot-area svg .plot-curve").count(), 0);
+  assert.match(await page.locator("#plot-description").textContent(), /continuity/i);
+});

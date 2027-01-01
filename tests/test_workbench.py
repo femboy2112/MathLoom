@@ -38,6 +38,7 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(run["plot"]["points"], [
             {"x": "-1/3", "y": "1/2"}, {"x": "0", "y": "1"}, {"x": "1/3", "y": "3/2"},
         ])
+        self.assertEqual(run["plot"]["connection"], "continuous-polynomial")
         sliced = run["plot"]["analysis"]
         self.assertEqual((sliced["affine"], sliced["linear"], sliced["variables"]), ("proved", "refuted", ["x"]))
         self.assertEqual(sliced["fixed_inputs"], {"b": "1", "m": "3/2"})
@@ -50,6 +51,19 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(run["status"], "undefined")
         self.assertIsNone(run["output"])
         self.assertEqual([point["y"] for point in run["plot"]["points"]], ["-1", None, "1"])
+        self.assertEqual(run["plot"]["connection"], "samples-only")
+
+    def test_unsampled_pole_does_not_license_connecting_points(self):
+        box = compile_box("pole", {"x": Q}, "1/(x-1/3)")
+        graph = Diagram({"x": Q}, [Node("pole", box, {"x": "x"})], "pole")
+        run = self.dispatch("run", document=document.encode(graph), inputs={"x": "0"},
+                            plot={"input": "x", "min": "0", "max": "1", "samples": 9})
+        # All nine samples exist, but x=1/3 is an undefined point between samples.
+        self.assertTrue(all(point["y"] is not None for point in run["plot"]["points"]))
+        self.assertEqual(run["plot"]["analysis"]["domain_status"], "conditional")
+        self.assertEqual(run["plot"]["connection"], "samples-only")
+        singular = self.dispatch("run", document=document.encode(graph), inputs={"x": "1/3"})
+        self.assertEqual(singular["status"], "undefined")
 
     def test_formula_is_restricted_and_preserves_partiality(self):
         formula = self.dispatch("formula", formula="x/x - x/x", inputs={"x": Q})

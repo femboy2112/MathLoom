@@ -55,3 +55,10 @@ Local Python/Node code is a disposable-to-evolvable reference specification.
 Do not replace it wholesale without demonstrating semantics on identical
 fixtures. Production language and toolkit remain architectural decisions.
 Licensing not selected. No automatic proof of research conjectures claimed.
+
+## Independent review update
+
+83 Python tests pass after the plot-connection guard and independent finite
+holdouts; browser re-run blocked at startup here. The original FIRST THREAD
+checkpoints describe the prior browser run. See FIRST_THREAD_REVIEW.md and
+SECOND_THREAD.md for the reproduced evidence and next gates.

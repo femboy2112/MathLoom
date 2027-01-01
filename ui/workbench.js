@@ -1254,7 +1254,7 @@ function selectPlotPoint(point, isTrace) {
   setInputValue(name, point.x, null);
 }
 
-function drawPlot(points, isTrace, selectedPoint, current) {
+function drawPlot(points, isTrace, selectedPoint, current, connectSamples = true) {
   const chart = svgElement("svg", {viewBox: "0 0 580 238", role: "img",
     "aria-label": isTrace ? "Trajectory by step number" : "Sampled output by input value"});
   chart.classList.toggle("interactive", current);
@@ -1310,9 +1310,9 @@ function drawPlot(points, isTrace, selectedPoint, current) {
     line += (gap ? "M " : " L ") + x + " " + y;
     gap = false;
   }
-  if (line) chart.append(svgElement("path", {d: line, class: "plot-curve"}));
+  if (line && connectSamples) chart.append(svgElement("path", {d: line, class: "plot-curve"}));
   for (const point of points) {
-    if (!isTrace && points.length > 2) break;
+    if (connectSamples && !isTrace && points.length > 2) break;
     const cx = scaleX(plotNumber(point.x));
     const cy = scaleY(plotNumber(point.y));
     if (Number.isFinite(cx) && Number.isFinite(cy)) chart.append(svgElement("circle", {cx, cy, r: 3, class: "plot-sample"}));
@@ -1438,7 +1438,11 @@ function renderPlot() {
   const selectedPoint = showTrace ? points[Math.min(traceIndex, points.length - 1)]
     : fresh && own(session.inputs, sampled.input) && latestResult.output != null
       ? {x: session.inputs[sampled.input], y: latestResult.output} : null;
-  const chart = drawPlot(points, showTrace, selectedPoint, fresh);
+  const connectSamples = showTrace || sampled?.connection === "continuous-polynomial";
+  if (!showTrace && !connectSamples) {
+    description.textContent += " Showing points only: continuity between samples is not established.";
+  }
+  const chart = drawPlot(points, showTrace, selectedPoint, fresh, connectSamples);
   area.append(chart || element("p", "The exact values are available in the table below.", "plot-empty"));
   if (showTrace && fresh) area.append(drawTraceControls(trace));
   const tableElement = element("table", "", "plot-table");

@@ -88,3 +88,8 @@ rendering, and proof support.
 
 Public repository. License decision pending; publication alone does not grant
 a reuse license.
+
+## Next frontier
+
+- [Independent FIRST THREAD review](docs/FIRST_THREAD_REVIEW.md)
+- [SECOND THREAD — WEFT](docs/SECOND_THREAD.md)

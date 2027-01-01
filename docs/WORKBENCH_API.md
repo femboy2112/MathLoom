@@ -57,7 +57,12 @@ the evidence established in its selected frame and scope.
 An optional plot is `{"input":"x","min":"-6","max":"6","samples":49}`. The
 kernel evaluates every requested sample exactly while the browser approximates
 coordinates for display. An undefined sample yields `y:null` and an error
-message. An interrupted plot has its own status, independent of the exact
+message. The plot includes a `connection` policy: `continuous-polynomial` only
+when exact full-domain polynomial normalization certifies the selected slice;
+otherwise `samples-only`. Point samples alone cannot establish absence of
+unsampled poles or other discontinuities. A connected curve is a polyline
+preview of the polynomial, not a proof of arbitrary continuity. An interrupted
+plot has its own status, independent of the exact
 point computation and observation verdicts.
 
 ## Bounds and cancellation
