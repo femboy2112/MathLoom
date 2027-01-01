@@ -6,7 +6,13 @@ from contextvars import ContextVar
 from .budget import checkpoint as enforce_budget
 
 
+TRACE_CALLS = frozenset({"collatz_trace", "collatz_replay"})
 _instrumentation = ContextVar("mathloom_instrumentation", default=(None, None))
+
+
+def term_source(source, path):
+    """Qualify a node with its zero-based argument path."""
+    return "/".join((source, *map(str, path)))
 
 
 @contextmanager

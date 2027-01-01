@@ -23,6 +23,13 @@ them. **Inspect** opens the contracts, chronological evidence, and reference
 frames. The editor uses the local exact kernel and works without an account or
 an internet connection.
 
+To reuse part of a diagram, choose **Select blocks**, pick consecutive operations,
+and choose **Group selected**. Open the box to see its internal diagram, or keep
+it in your local library and add another instance with different inputs. A box
+can be saved with the workspace or exported with its dependencies. Try
+**Reusable carry replay** for nested evidence, or **Transform a point** to edit
+an exact 2×2 matrix and see where a point lands.
+
 The [standalone concept](ui/Mathloom_workbench_demo.html) is also available as
 one offline HTML file with its original three fixed examples.
 
@@ -33,6 +40,7 @@ The semantic kernel and local server use the Python standard library.
 ```sh
 python3 -m unittest discover -s tests -v
 node tests/test_ui_models.js
+node --test tests/test_weft_ui.mjs
 python3 -m mathloom.demo
 python3 -m mathloom.observe_demo
 python3 -m mathloom check examples/collatz.json
@@ -74,17 +82,19 @@ Set `CHROMIUM_PATH` to the executable path to use an installed Chromium.
 - [Local workbench API](docs/WORKBENCH_API.md)
 - [Implementation roadmap / FIRST THREAD](docs/ROADMAP.md)
 - [FIRST THREAD checkpoints](docs/FIRST_THREAD.md)
+- [WEFT checkpoints](docs/WEFT_CHECKPOINTS.md)
+- [WEFT usability study protocol](docs/WEFT_USABILITY.md)
 - [Actual status and limits](docs/STATUS.md)
 - [Bootstrap test output](docs/TEST_RESULTS.txt)
 - [Contributor and agent instructions](AGENTS.md)
 
 ## Current status
 
-FIRST THREAD delivers an early local editor and executable specification. It
-supports typed exact computation, domain-aware characterization, checked carry
-replay, finite-run property observation, and canonical graph interchange.
-See the status file for the boundaries of editor composition, numerical
-rendering, and proof support.
+WEFT adds reusable graph-backed boxes, explicit definition versions, and live
+nested evidence to the local workbench. Domain obligations, carry replay,
+finite-run verdicts, and canonical interchange remain part of every diagram.
+See the status file for the current coverage of editing, rendering, and proof
+support.
 
 Public repository. License decision pending; publication alone does not grant
 a reuse license.

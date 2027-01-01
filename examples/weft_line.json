@@ -1,0 +1,112 @@
+{
+  "definitions": [
+    {
+      "id": "scale_and_shift",
+      "inputs": {
+        "b": "Q",
+        "m": "Q",
+        "x": "Q"
+      },
+      "nodes": [
+        {
+          "box": {
+            "id": "scale",
+            "inputs": {
+              "m": "Q",
+              "x": "Q"
+            },
+            "term": {
+              "args": [
+                {
+                  "kind": "input",
+                  "name": "m",
+                  "sort": "Q"
+                },
+                {
+                  "kind": "input",
+                  "name": "x",
+                  "sort": "Q"
+                }
+              ],
+              "kind": "call",
+              "primitive": "mul",
+              "sort": "Q"
+            }
+          },
+          "id": "scale",
+          "wires": {
+            "m": "m",
+            "x": "x"
+          }
+        },
+        {
+          "box": {
+            "id": "shift",
+            "inputs": {
+              "b": "Q",
+              "scaled": "Q"
+            },
+            "term": {
+              "args": [
+                {
+                  "kind": "input",
+                  "name": "scaled",
+                  "sort": "Q"
+                },
+                {
+                  "kind": "input",
+                  "name": "b",
+                  "sort": "Q"
+                }
+              ],
+              "kind": "call",
+              "primitive": "add",
+              "sort": "Q"
+            }
+          },
+          "id": "shift",
+          "wires": {
+            "b": "b",
+            "scaled": "scale"
+          }
+        }
+      ],
+      "outputs": {
+        "value": {
+          "sort": "Q",
+          "source": "shift"
+        }
+      },
+      "sha256": "537b3670964b6e43d12af21a3db6ab65d4ecdff2ed68a53a25d0d620384198b8",
+      "version": 1
+    }
+  ],
+  "inputs": {
+    "b": "Q",
+    "m": "Q",
+    "x": "Q"
+  },
+  "nodes": [
+    {
+      "id": "line",
+      "module": {
+        "id": "scale_and_shift",
+        "sha256": "537b3670964b6e43d12af21a3db6ab65d4ecdff2ed68a53a25d0d620384198b8",
+        "version": 1
+      },
+      "wires": {
+        "b": "b",
+        "m": "m",
+        "x": "x"
+      }
+    }
+  ],
+  "output": {
+    "single": {
+      "node": "line",
+      "port": "value"
+    }
+  },
+  "primitive_set": "mathloom.core.v1",
+  "schema": 3
+}

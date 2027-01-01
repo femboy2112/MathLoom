@@ -7,7 +7,7 @@ from types import MappingProxyType
 
 from .budget import checkpoint as check_budget
 from .core import check_value
-from .execution import instrument
+from .execution import TRACE_CALLS, instrument, term_source
 from .primitives import resolve_primitive
 from .sorts import BOOL, INT, NAT, ODD, POS, Q, Sort, known, valid
 
@@ -103,7 +103,8 @@ def _validate_term(term, inputs, depth=0):
         raise ValueError("primitive output sort mismatch")
 
 
-def evaluate(term, values, *, on_trace_event=None, checkpoint=None):
+def evaluate(term, values, *, on_trace_event=None, checkpoint=None, on_scope_closed=None,
+             source_path=None, _term_path=()):
     check_budget()
     if checkpoint is not None and checkpoint is not check_budget:
         checkpoint()
@@ -117,9 +118,23 @@ def evaluate(term, values, *, on_trace_event=None, checkpoint=None):
             raise TypeError(f"{term.value}: expected {term.sort}")
         return value
     primitive = resolve_primitive(term.value, (arg.sort for arg in term.args))
-    args = tuple(evaluate(arg, values, checkpoint=checkpoint) for arg in term.args)
-    with instrument(on_trace_event=on_trace_event, checkpoint=checkpoint):
-        return primitive.run(*args)
+    args = tuple(evaluate(arg, values, checkpoint=checkpoint,
+                          on_trace_event=on_trace_event if source_path is not None else None,
+                          on_scope_closed=on_scope_closed, source_path=source_path,
+                          _term_path=(*_term_path, index))
+                 for index, arg in enumerate(term.args))
+    emit = on_trace_event
+    if source_path is not None:
+        location = term_source(source_path, _term_path)
+        if on_trace_event is not None:
+            def emit(kind, value, index):
+                on_trace_event(location, kind, value, index)
+    with instrument(on_trace_event=emit, checkpoint=checkpoint):
+        result = primitive.run(*args)
+    if (on_scope_closed is not None and source_path is not None and _term_path
+            and primitive.id in TRACE_CALLS):
+        on_scope_closed("source", location)
+    return result
 
 
 # Sparse polynomials in a fixed ordering of the rational variables.
@@ -343,16 +358,31 @@ def characterize(term, inputs):
 
 
 def analyze_diagram(diagram, *, fixed_inputs=None):
-    """Compose graph terms once per node, preserving even unused input obligations."""
+    """Compose bound terms by instance, preserving every scheduled obligation."""
+    from collections.abc import Mapping
+    from .graph import ModuleNode, PortRef
+
     analyzer = _Analyzer(diagram.inputs, fixed_inputs)
-    values = dict(analyzer.values)
-    for node in diagram.nodes:
-        bindings = {name: values.get(source) for name, source in node.wires.items()}
-        values[node.name] = analyzer.expression(node.box.term, bindings, node.name)
-    if isinstance(diagram.output, str):
-        return analyzer.report(diagram.output_sort, values.get(diagram.output))
-    return {name: analyzer.report(diagram.output_sort[name], values.get(source))
-            for name, source in diagram.output.items()}
+
+    def compose(body, inputs, path):
+        values = dict(inputs)
+        for node in body.nodes:
+            check_budget()
+            location = (*path, node.name)
+            bindings = {name: values.get(source) for name, source in node.wires.items()}
+            if isinstance(node, ModuleNode):
+                outputs = compose(node.module.body, bindings, location)
+                values.update({PortRef(node.name, port): value for port, value in outputs.items()})
+            else:
+                values[node.name] = analyzer.expression(node.box.term, bindings, "/".join(location))
+        if isinstance(body.output, Mapping):
+            return {name: values.get(source) for name, source in body.output.items()}
+        return values.get(body.output)
+
+    output = compose(diagram, analyzer.values, ())
+    if isinstance(diagram.output, Mapping):
+        return {name: analyzer.report(diagram.output_sort[name], value) for name, value in output.items()}
+    return analyzer.report(diagram.output_sort, output)
 
 
 @dataclass(frozen=True)
@@ -377,14 +407,16 @@ class Box:
     def run(self, **values):
         return self.execute(values)
 
-    def execute(self, values, *, on_trace_event=None, checkpoint=None):
+    def execute(self, values, *, on_trace_event=None, checkpoint=None,
+                on_scope_closed=None, source_path=None):
         if set(values) != set(self.inputs):
             raise TypeError("box input contract violated")
         for name, sort in self.inputs.items():
             check_value(values[name])
             if not valid(sort, values[name]):
                 raise TypeError(f"box input {name}: expected {sort}")
-        return evaluate(self.term, values, on_trace_event=on_trace_event, checkpoint=checkpoint)
+        return evaluate(self.term, values, on_trace_event=on_trace_event, checkpoint=checkpoint,
+                        on_scope_closed=on_scope_closed, source_path=source_path)
 
     @property
     def output(self):

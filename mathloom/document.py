@@ -5,21 +5,27 @@ from fractions import Fraction
 from hashlib import sha256
 import json
 
-from .graph import Diagram, Node
+from .budget import checkpoint
+from .graph import (MAX_MODULE_DEPTH, Diagram, ModuleDefinition, ModuleNode,
+                    ModuleRef, Node, PortRef)
 from .infer import Box, MAX_LITERAL_DIGITS, MAX_TERM_DEPTH, Term
 from .primitives import PRIMITIVES, V1_IDS, resolve_primitive
 from .sorts import ATOMIC_SORTS, BOOL, CARRY, INT, NAT, ODD, POS, Q, TRACE, V1_SORTS, Product, Sequence
 
 SCHEMA = 1
 PRIMITIVE_SET = "mathloom.core.v0"
-CURRENT_SCHEMA = 2
+STRUCTURED_SCHEMA = 2
+CURRENT_SCHEMA = 3
 CURRENT_PRIMITIVE_SET = "mathloom.core.v1"
 SORTS = V1_SORTS
-_ENCODINGS = {SCHEMA: PRIMITIVE_SET, CURRENT_SCHEMA: CURRENT_PRIMITIVE_SET}
+_ENCODINGS = {SCHEMA: PRIMITIVE_SET, STRUCTURED_SCHEMA: CURRENT_PRIMITIVE_SET,
+              CURRENT_SCHEMA: CURRENT_PRIMITIVE_SET}
 _INTEGER_SORTS = frozenset((NAT, INT, POS, ODD))
 MAX_BYTES = 1_000_000
 MAX_DEPTH = MAX_TERM_DEPTH
 MAX_SORT_DEPTH = 16
+MAX_DEFINITIONS = 128
+MODULE_FORMAT = "mathloom.module.v1"
 
 
 def _keys(obj, keys):
@@ -48,7 +54,7 @@ def decode_sort(value, *, schema=CURRENT_SCHEMA, _depth=0):
     if type(value) is str:
         if value in (V1_SORTS if schema == SCHEMA else ATOMIC_SORTS):
             return value
-    elif schema == CURRENT_SCHEMA and type(value) is dict:
+    elif schema >= STRUCTURED_SCHEMA and type(value) is dict:
         def child(item):
             return decode_sort(item, schema=schema, _depth=_depth+1)
 
@@ -109,6 +115,7 @@ def _integer_str(value):
 
 
 def _decode(term, ports, schema, depth=0):
+    checkpoint()
     if depth > MAX_DEPTH or type(term) is not dict:
         raise ValueError("invalid or too-deep term")
     kind = term.get("kind")
@@ -122,7 +129,7 @@ def _decode(term, ports, schema, depth=0):
             value = Fraction(num, den)
             if (value.numerator, value.denominator) != (num, den):
                 raise ValueError("noncanonical rational encoding")
-        elif schema == CURRENT_SCHEMA and (sort in _INTEGER_SORTS or sort == BOOL):
+        elif schema >= STRUCTURED_SCHEMA and (sort in _INTEGER_SORTS or sort == BOOL):
             _keys(term, ("kind", "sort", "value"))
             value = term["value"] if sort == BOOL else _integer_str(term["value"])
         else:
@@ -156,49 +163,206 @@ def _encode_ports(ports):
     return {name: encode_sort(sort) for name, sort in ports.items()}
 
 
+def encode_source(source):
+    if isinstance(source, PortRef):
+        return {"node": source.node, "port": source.port}
+    if type(source) is str:
+        return source
+    raise ValueError("invalid source reference")
+
+
+def decode_source(value, *, schema=CURRENT_SCHEMA):
+    if type(value) is str:
+        return value
+    if schema == CURRENT_SCHEMA:
+        _keys(value, ("node", "port"))
+        return PortRef(value["node"], value["port"])
+    raise ValueError("qualified module output requires semantic document v3")
+
+
+def encode_module_ref(ref):
+    return {"id": ref.id, "version": ref.version, "sha256": ref.sha256}
+
+
+def _module_ref(raw):
+    _keys(raw, ("id", "version", "sha256"))
+    return ModuleRef(**raw)
+
+
+def _encode_node(node):
+    result = {"id": node.name, "wires": {port: encode_source(source) for port, source in node.wires.items()}}
+    if isinstance(node, ModuleNode):
+        result["module"] = encode_module_ref(node.module.ref)
+    else:
+        result["box"] = {"id": node.box.id, "inputs": _encode_ports(node.box.inputs),
+                         "term": encode_term(node.box.term)}
+    return result
+
+
+def _canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def definition_digest(definition):
+    """Hash the versioned interface and body, including each exact dependency pin."""
+    bare = {"id", "version", "inputs", "nodes", "outputs"}
+    if type(definition) is not dict or set(definition) not in (bare, bare | {"sha256"}):
+        raise ValueError("invalid module definition payload")
+    payload = {"format": MODULE_FORMAT, "primitive_set": CURRENT_PRIMITIVE_SET,
+               "definition": {key: definition[key] for key in bare}}
+    return sha256(_canonical(payload).encode("utf-8")).hexdigest()
+
+
+def encode_definition(definition):
+    body = definition.body
+    result = {**encode_module_ref(definition.ref), "inputs": _encode_ports(body.inputs),
+              "nodes": [_encode_node(node) for node in body.nodes],
+              "outputs": {name: {"sort": encode_sort(body.output_sort[name]), "source": encode_source(source)}
+                          for name, source in body.output.items()}}
+    if definition_digest(result) != definition.ref.sha256:
+        raise ValueError(f"module definition digest mismatch: {definition.ref.id}@{definition.ref.version}")
+    return result
+
+
 def encode(diagram):
-    return {
+    output = diagram.output
+    named = isinstance(output, Mapping)
+    output = ({name: encode_source(source) for name, source in output.items()} if named
+              else encode_source(output))
+    data = {
         "schema": diagram.schema,
         "primitive_set": _ENCODINGS[diagram.schema],
         "inputs": _encode_ports(diagram.inputs),
-        "nodes": [{"id": node.name,
-                   "box": {"id": node.box.id, "inputs": _encode_ports(node.box.inputs),
-                           "term": encode_term(node.box.term)},
-                   "wires": dict(node.wires)} for node in diagram.nodes],
-        "output": dict(diagram.output) if isinstance(diagram.output, Mapping) else diagram.output,
+        "nodes": [_encode_node(node) for node in diagram.nodes],
+        "output": output,
     }
+    if diagram.schema == CURRENT_SCHEMA:
+        data["definitions"] = [encode_definition(diagram.definitions[key])
+                               for key in sorted(diagram.definitions)]
+        data["output"] = {"named" if named else "single": output}
+    return data
+
+
+def _decode_nodes(raw_nodes, schema, resolve=None):
+    if type(raw_nodes) is not list:
+        raise ValueError("diagram nodes must be an array")
+    nodes = []
+    for raw in raw_nodes:
+        checkpoint()
+        if type(raw) is not dict:
+            raise ValueError("invalid node")
+        module = "module" in raw
+        _keys(raw, ("id", "module" if module else "box", "wires"))
+        if type(raw["id"]) is not str or type(raw["wires"]) is not dict:
+            raise ValueError("invalid node or wires")
+        wires = {port: decode_source(source, schema=schema) for port, source in raw["wires"].items()}
+        if module:
+            if resolve is None:
+                raise ValueError("module instances require semantic document v3")
+            nodes.append(ModuleNode(raw["id"], resolve(_module_ref(raw["module"])), wires))
+        else:
+            box = raw["box"]
+            _keys(box, ("id", "inputs", "term"))
+            ports = _sorts(box["inputs"], schema)
+            nodes.append(Node(raw["id"], Box(box["id"], ports, _decode(box["term"], ports, schema)), wires))
+    return nodes
+
+
+def decode_definitions(definitions):
+    """Validate a portable registry in any input order, resolving each body once."""
+    if type(definitions) is not list or len(definitions) > MAX_DEFINITIONS:
+        raise ValueError(f"module registry must contain up to {MAX_DEFINITIONS} definitions")
+    indexed = {}
+    for raw in definitions:
+        checkpoint()
+        _keys(raw, ("id", "version", "sha256", "inputs", "nodes", "outputs"))
+        ref = ModuleRef(raw["id"], raw["version"], raw["sha256"])
+        if ref.key in indexed:
+            raise ValueError(f"duplicate module definition: {ref.id}@{ref.version}")
+        if definition_digest(raw) != ref.sha256:
+            raise ValueError(f"module definition digest mismatch: {ref.id}@{ref.version}")
+        indexed[ref.key] = (ref, raw)
+
+    compiled = {}
+    active = set()
+
+    def resolve(ref):
+        key = ref.key
+        if key in active:
+            raise ValueError(f"cyclic module dependency: {ref.id}@{ref.version}")
+        if key not in indexed:
+            raise ValueError(f"unknown module definition: {ref.id}@{ref.version}")
+        expected, raw = indexed[key]
+        if ref != expected:
+            raise ValueError(f"stale module definition pin: {ref.id}@{ref.version}")
+        if key in compiled:
+            return compiled[key]
+        if len(active) > MAX_MODULE_DEPTH:
+            raise ValueError("module registry exceeds the definition depth budget")
+        active.add(key)
+        try:
+            inputs = _sorts(raw["inputs"], CURRENT_SCHEMA)
+            declared = raw["outputs"]
+            if type(declared) is not dict or not declared:
+                raise ValueError("module definition needs named outputs")
+            outputs = {}
+            output_sorts = {}
+            for name, port in declared.items():
+                _keys(port, ("sort", "source"))
+                outputs[name] = decode_source(port["source"])
+                output_sorts[name] = decode_sort(port["sort"])
+            nodes = _decode_nodes(raw["nodes"], CURRENT_SCHEMA, resolve)
+            body = Diagram(inputs, nodes, outputs, schema=CURRENT_SCHEMA)
+            if body.output_sort != output_sorts:
+                raise TypeError(f"module {ref.id}@{ref.version} output sort does not match its source")
+            definition = ModuleDefinition(ref, body)
+            compiled[key] = definition
+            return definition
+        finally:
+            active.remove(key)
+
+    for key in sorted(indexed):
+        resolve(indexed[key][0])
+    return compiled
 
 
 def decode(data):
-    _keys(data, ("schema", "primitive_set", "inputs", "nodes", "output"))
-    schema = data["schema"]
-    if type(schema) is not int or schema not in _ENCODINGS or data["primitive_set"] != _ENCODINGS[schema]:
+    if type(data) is not dict:
+        raise ValueError("expected a semantic document object")
+    schema = data.get("schema")
+    if type(schema) is not int or schema not in _ENCODINGS or data.get("primitive_set") != _ENCODINGS[schema]:
         raise ValueError("unsupported semantic document version")
+    keys = ("schema", "primitive_set", "inputs", "nodes", "output")
+    _keys(data, (*keys, "definitions") if schema == CURRENT_SCHEMA else keys)
     inputs = _sorts(data["inputs"], schema)
     output = data["output"]
-    if type(data["nodes"]) is not list or (type(output) is not str and
-                                          (schema != CURRENT_SCHEMA or type(output) is not dict)):
-        raise ValueError("invalid nodes/output")
+    if schema != CURRENT_SCHEMA:
+        if type(output) is not str and (schema == SCHEMA or type(output) is not dict):
+            raise ValueError("invalid output")
+        return Diagram(inputs, _decode_nodes(data["nodes"], schema), output, schema=schema)
 
-    nodes = []
-    for node in data["nodes"]:
-        _keys(node, ("id", "box", "wires"))
-        if (type(node["id"]) is not str or type(node["wires"]) is not dict
-                or any(type(port) is not str or type(source) is not str
-                       for port, source in node["wires"].items())):
-            raise ValueError("invalid node or wires")
-        box = node["box"]
-        _keys(box, ("id", "inputs", "term"))
-        if type(box["id"]) is not str or not box["id"]:
-            raise ValueError("invalid box ID")
-        ports = _sorts(box["inputs"], schema)
-        nodes.append(Node(node["id"], Box(box["id"], ports, _decode(box["term"], ports, schema)),
-                          node["wires"]))
-    return Diagram(inputs, nodes, output, schema=schema)
+    definitions = decode_definitions(data["definitions"])
+
+    def resolve(ref):
+        definition = definitions.get(ref.key)
+        if definition is None:
+            raise ValueError(f"unknown module definition: {ref.id}@{ref.version}")
+        if ref != definition.ref:
+            raise ValueError(f"stale module definition pin: {ref.id}@{ref.version}")
+        return definition
+
+    if type(output) is dict and set(output) == {"single"}:
+        source = decode_source(output["single"])
+    elif type(output) is dict and set(output) == {"named"} and type(output["named"]) is dict:
+        source = {name: decode_source(value) for name, value in output["named"].items()}
+    else:
+        raise ValueError("v3 output must specify a single or named source")
+    return Diagram(inputs, _decode_nodes(data["nodes"], schema, resolve), source,
+                   schema=schema, definitions=definitions)
 
 
 def dumps(diagram):
-    return json.dumps(encode(diagram), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return _canonical(encode(diagram))
 
 
 def _no_duplicate(pairs):
@@ -229,11 +393,15 @@ def semantic_hash(diagram):
     return sha256(dumps(diagram).encode("utf-8")).hexdigest()
 
 
-def migrate(diagram):
-    """Create a v2 diagram with the same typed graph, execution, and result shape."""
-    if diagram.schema == CURRENT_SCHEMA:
+def migrate(diagram, *, schema=None):
+    """Opt into a newer encoding without changing the existing typed graph."""
+    if schema is None:
+        schema = max(diagram.schema, STRUCTURED_SCHEMA)
+    if type(schema) is not int or schema not in _ENCODINGS or diagram.schema > schema:
+        raise ValueError("migration requires the current or a newer semantic schema")
+    if diagram.schema == schema:
         return diagram
-    return Diagram(diagram.inputs, diagram.nodes, diagram.output, schema=CURRENT_SCHEMA)
+    return Diagram(diagram.inputs, diagram.nodes, diagram.output, schema=schema)
 
 
 def catalog():
@@ -262,6 +430,6 @@ def catalog():
             "description": contract.law, "law": contract.law, "domain": contract.domain,
             "effects": list(contract.effects), "conversion": contract.conversion,
             "counterexamples": list(contract.counterexamples),
-            "schema": SCHEMA if contract.id in V1_IDS else CURRENT_SCHEMA,
+            "schema": SCHEMA if contract.id in V1_IDS else STRUCTURED_SCHEMA,
         })
     return result

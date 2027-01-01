@@ -45,6 +45,18 @@ Carry concatenation joins signals in order. Seed-dependent replay validates the
 resulting prefix as a separate operation. The typed `CarrySeq` role remains
 visible across those operations.
 
+## WEFT graph-backed library
+
+WEFT adds a graph-backed standard box **Apply 2D matrix**. It uses a
+two-row product of rational pairs and a two-coordinate rational vector.
+Two distinct instances of **dot_2d** compute the horizontal and vertical
+components in the standard Cartesian coordinates. Typed projections and named
+ports make row order and dimensions explicit. Its portable bundle includes
+the one shared dot-product definition. The workbench example computes the
+change in squared length at the selected point and watches whether it is zero.
+A rotation, shear and zero matrix exercise the exact outputs and the finite
+scope of this observation.
+
 ## Later library families
 
 Planned primitives and constructions, not implementation claims:

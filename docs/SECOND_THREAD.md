@@ -121,6 +121,9 @@ open-problem solver claims.
 
 ## Checkpoints and stop conditions
 
+The [implementation and verification record](WEFT_CHECKPOINTS.md) reports the
+delivered slice and remaining acceptance work for these gates.
+
 At each gate: actual commit, reproduction commands, positive/negative/null
 and mutation controls, proof/measurements distinction, remaining blockers,
 UI and IR compatibility, and next verdict-changing experiment. Work in reviewable

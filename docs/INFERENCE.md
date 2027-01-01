@@ -92,11 +92,15 @@ checker acceptance separately from evaluator conformance and experiment results.
 
 ## Next verdict-changing experiment
 
-Extend certificates and counterexample search beyond the rational fragment. Use
-a held-out corpus with exact reference proofs to measure false certificates,
-unknown coverage, obligation preservation, and cost. Include named subgraph
-boundaries so composing or expanding a box has a checked domain and observation
-contract.
+WEFT binds symbolic inputs and named results through pinned subgraphs, in the
+same eager order as their evaluator. Inferred obligations retain nested paths,
+including obligations of internal nodes that contribute no result. `effect_sites`
+exposes separately the declared domain and effects of primitive call sites.
+
+The next experiment should extend certificates beyond the scalar rational
+fragment. Begin with exact matrix/vector rules scoped to the declared basis
+and dimensions. Use held-out reference proofs and compare false certificates,
+unknown coverage, obligation preservation, and cost.
 
 Long-term, Nous may propose new property transfer rules and candidate
 equivalences, but rule promotion requires checked derivation or a deliberately
