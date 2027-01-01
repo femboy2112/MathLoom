@@ -1,0 +1,187 @@
+{
+  "definitions": [
+    {
+      "id": "replay_carry_signal",
+      "inputs": {
+        "a": "CarrySeq",
+        "k": "Nat",
+        "n": "OddPositive"
+      },
+      "nodes": [
+        {
+          "box": {
+            "id": "replay",
+            "inputs": {
+              "a": "CarrySeq",
+              "k": "Nat",
+              "n": "OddPositive"
+            },
+            "term": {
+              "args": [
+                {
+                  "kind": "input",
+                  "name": "n",
+                  "sort": "OddPositive"
+                },
+                {
+                  "kind": "input",
+                  "name": "a",
+                  "sort": "CarrySeq"
+                },
+                {
+                  "kind": "input",
+                  "name": "k",
+                  "sort": "Nat"
+                }
+              ],
+              "kind": "call",
+              "primitive": "collatz_replay",
+              "sort": "CollatzTrace"
+            }
+          },
+          "id": "trace",
+          "wires": {
+            "a": "a",
+            "k": "k",
+            "n": "n"
+          }
+        },
+        {
+          "box": {
+            "id": "result",
+            "inputs": {
+              "t": "CollatzTrace"
+            },
+            "term": {
+              "args": [
+                {
+                  "kind": "input",
+                  "name": "t",
+                  "sort": "CollatzTrace"
+                }
+              ],
+              "kind": "call",
+              "primitive": "collatz_result",
+              "sort": "OddPositive"
+            }
+          },
+          "id": "output",
+          "wires": {
+            "t": "trace"
+          }
+        },
+        {
+          "box": {
+            "id": "carries",
+            "inputs": {
+              "t": "CollatzTrace"
+            },
+            "term": {
+              "args": [
+                {
+                  "kind": "input",
+                  "name": "t",
+                  "sort": "CollatzTrace"
+                }
+              ],
+              "kind": "call",
+              "primitive": "collatz_carries",
+              "sort": "CarrySeq"
+            }
+          },
+          "id": "carries",
+          "wires": {
+            "t": "trace"
+          }
+        }
+      ],
+      "outputs": {
+        "last_state": {
+          "sort": "OddPositive",
+          "source": "output"
+        },
+        "used_carries": {
+          "sort": "CarrySeq",
+          "source": "carries"
+        }
+      },
+      "sha256": "33c13d619d15b2c2ad32c6f56ea4ef01f101fe8570a9ac2ae78d332fb0006d96",
+      "version": 1
+    },
+    {
+      "id": "windowed_replay",
+      "inputs": {
+        "a": "CarrySeq",
+        "k": "Nat",
+        "n": "OddPositive"
+      },
+      "nodes": [
+        {
+          "id": "replay",
+          "module": {
+            "id": "replay_carry_signal",
+            "sha256": "33c13d619d15b2c2ad32c6f56ea4ef01f101fe8570a9ac2ae78d332fb0006d96",
+            "version": 1
+          },
+          "wires": {
+            "a": "a",
+            "k": "k",
+            "n": "n"
+          }
+        }
+      ],
+      "outputs": {
+        "last_state": {
+          "sort": "OddPositive",
+          "source": {
+            "node": "replay",
+            "port": "last_state"
+          }
+        },
+        "used_carries": {
+          "sort": "CarrySeq",
+          "source": {
+            "node": "replay",
+            "port": "used_carries"
+          }
+        }
+      },
+      "sha256": "7ce0fdc8b747a01a6c610ef6ccf668af2b6da3508d0a0586ac1bb8cbd5d96287",
+      "version": 1
+    }
+  ],
+  "inputs": {
+    "a": "CarrySeq",
+    "k": "Nat",
+    "n": "OddPositive"
+  },
+  "nodes": [
+    {
+      "id": "window",
+      "module": {
+        "id": "windowed_replay",
+        "sha256": "7ce0fdc8b747a01a6c610ef6ccf668af2b6da3508d0a0586ac1bb8cbd5d96287",
+        "version": 1
+      },
+      "wires": {
+        "a": "a",
+        "k": "k",
+        "n": "n"
+      }
+    }
+  ],
+  "output": {
+    "named": {
+      "last_state": {
+        "node": "window",
+        "port": "last_state"
+      },
+      "used_carries": {
+        "node": "window",
+        "port": "used_carries"
+      }
+    }
+  },
+  "primitive_set": "mathloom.core.v1",
+  "schema": 3
+}

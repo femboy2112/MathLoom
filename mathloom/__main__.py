@@ -40,7 +40,7 @@ def _convert(sort, value, *, schema):
         return tuple(_convert(POS, item, schema=schema) for item in value)
     if sort == Q and type(value) in (int, str):
         return Fraction(value)
-    if schema == 2 and sort in (INT, NAT, ODD, POS):
+    if schema >= 2 and sort in (INT, NAT, ODD, POS):
         if type(value) is str and _INTEGER.fullmatch(value):
             return int(value)
     if sort == TRACE:
