@@ -32,16 +32,22 @@ Given user-provided form F and optional declarations:
 - x*x - x*x + y: exact normalization y; jointly linear, depends only on y.
 - x/(3-1): exact normalization x/2, total on Q.
 - x/x - x/x: evaluates to zero where defined, but excluding x=0 is mandatory.
-  It is not the total zero morphism Q→Q. A future rational normalizer can state a
-  conditional equivalence without erasing the original domain.
-- abs(x): total on Q by primitive contract; this prototype's polynomial transfer
-  cannot classify it. The correct inference result is unknown, not "linear."
-  A simple separate witness x=1, y=-1 refutes additivity.
+  The rational normalizer records the conditional zero polynomial and preserves
+  the original denominator obligations.
+- abs(x): total on Q by primitive contract. Its polynomial characterization is
+  unknown. A separate witness x=1, y=-1 refutes additivity.
 
-The current implementation only infers polynomial degree, affine/linear/constant
-properties, exact value dependency, and denominator/primitive obligations.
-It does not yet infer bilinearity, monotonicity, invertibility, injectivity, or
-symbolic inequalities; these are next rule families.
+The implementation derives polynomial degree, affine, linear, and constant
+properties, value dependency, and denominator or primitive obligations. It
+propagates through the acyclic graph and checks the complete execution domain,
+including disconnected nodes and projected product components. Supported
+rational quotients can yield a polynomial certificate on the original domain.
+Opaque calls and bounded normalization return explicit unknowns.
+
+`Diagram.analyze(fixed_inputs=...)` records exact bindings and ordered free
+variables. For example, `m*x+b` has joint degree two over `(m,x,b)` and degree
+one in `x` with fixed nonzero `m` and fixed `b`. The API exposes both scopes
+through whole-graph checking and sampled-plot analysis.
 
 ## General property schema
 
@@ -86,12 +92,11 @@ checker acceptance separately from evaluator conformance and experiment results.
 
 ## Next verdict-changing experiment
 
-Add typed products, composition-level analysis by inlining canonical terms,
-a conditional rational-function normalizer, and property-specific counterexample
-search. Compare local rule propagation to normalized global analysis on a
-held-out corpus with exact reference proofs. Measure false certificates,
-unknown coverage, obligation preservation and cost; never optimize for
-classification rate by weakening proof obligations.
+Extend certificates and counterexample search beyond the rational fragment. Use
+a held-out corpus with exact reference proofs to measure false certificates,
+unknown coverage, obligation preservation, and cost. Include named subgraph
+boundaries so composing or expanding a box has a checked domain and observation
+contract.
 
 Long-term, Nous may propose new property transfer rules and candidate
 equivalences, but rule promotion requires checked derivation or a deliberately

@@ -1,0 +1,118 @@
+{
+  "inputs": {
+    "a": "Int",
+    "b": "Int"
+  },
+  "nodes": [
+    {
+      "box": {
+        "id": "euclidean_division",
+        "inputs": {
+          "a": "Int",
+          "b": "Int"
+        },
+        "term": {
+          "args": [
+            {
+              "kind": "input",
+              "name": "a",
+              "sort": "Int"
+            },
+            {
+              "kind": "input",
+              "name": "b",
+              "sort": "Int"
+            }
+          ],
+          "kind": "call",
+          "primitive": "int_divmod",
+          "sort": {
+            "product": [
+              "Int",
+              "Nat"
+            ]
+          }
+        }
+      },
+      "id": "division",
+      "wires": {
+        "a": "a",
+        "b": "b"
+      }
+    },
+    {
+      "box": {
+        "id": "first",
+        "inputs": {
+          "pair": {
+            "product": [
+              "Int",
+              "Nat"
+            ]
+          }
+        },
+        "term": {
+          "args": [
+            {
+              "kind": "input",
+              "name": "pair",
+              "sort": {
+                "product": [
+                  "Int",
+                  "Nat"
+                ]
+              }
+            }
+          ],
+          "kind": "call",
+          "primitive": "first",
+          "sort": "Int"
+        }
+      },
+      "id": "quotient",
+      "wires": {
+        "pair": "division"
+      }
+    },
+    {
+      "box": {
+        "id": "second",
+        "inputs": {
+          "pair": {
+            "product": [
+              "Int",
+              "Nat"
+            ]
+          }
+        },
+        "term": {
+          "args": [
+            {
+              "kind": "input",
+              "name": "pair",
+              "sort": {
+                "product": [
+                  "Int",
+                  "Nat"
+                ]
+              }
+            }
+          ],
+          "kind": "call",
+          "primitive": "second",
+          "sort": "Nat"
+        }
+      },
+      "id": "remainder",
+      "wires": {
+        "pair": "division"
+      }
+    }
+  ],
+  "output": {
+    "quotient": "quotient",
+    "remainder": "remainder"
+  },
+  "primitive_set": "mathloom.core.v1",
+  "schema": 2
+}

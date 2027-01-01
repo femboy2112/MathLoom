@@ -58,6 +58,12 @@ A wire is legal only via exact type compatibility, proven admissible refinement,
 or an explicit converter node. Never silently drop precision, units, phase,
 dimension, domain information, carry, or provenance.
 
+FIRST THREAD executes the Nat, Int, rational, Boolean, product, and finite
+sequence fragment, together with refined positive and odd sorts and distinct
+Collatz carry and trace roles. Named graph results can refer to several sources.
+Product components use explicit projection nodes. The semantic document format
+specifies the supported encodings and v1 migration.
+
 ## Category-aware graph compiler
 
 - Composition: connect outputs to matching inputs; preserve semantic side conditions.
@@ -91,6 +97,11 @@ separate from dataflow but refers to its semantic subjects and chronology.
 See PUBLIC_WORKBENCH.md for the public-first interaction architecture and
 progressive disclosure across beginner and research use. All views manipulate
 the same semantic document.
+
+The workbench app speaks the versioned local API in WORKBENCH_API.md. The Python
+runtime loads only registered operations and runs exact evaluation beside
+bounded observation. A separate browser presentation record stores node
+positions and user controls around the canonical document.
 
 Backend independence is mandatory. Exact rational/integer native kernel first,
 symbolic and numerical backends later. Explicit conversion/approximation nodes;

@@ -4,7 +4,7 @@ Analogy: libc offers small dependable runtime building blocks; mathlib offers
 definitions, algebraic structures, laws and theorems. Mathloom should join these
 without treating implementation details or empirical behavior as laws.
 
-## Native contract record (proposed)
+## Contract records
 
 Every primitive includes:
 - identity/version; display name; input and output object schemas and role;
@@ -19,10 +19,33 @@ under suitable typed regrouping, bilinear in its two variables, and not linear
 as a joint map Q²→Q. Both the argument positions and the vector-space structure
 matter. A hypothetical blanket "linear" flag is unsound.
 
-## Seed library roadmap
+The FIRST THREAD registry separates immutable contracts in
+`mathloom/primitives.py` from their evaluator bindings in `mathloom/core.py`.
+Concrete signatures carry the port labels, mathematical definition, domain
+condition, effects, and available counterexamples. The palette uses those same
+records, including explicit conversions. Generic operations resolve a specific
+argument signature before evaluation.
 
-Implemented in the prototype (13): rational id/add/sub/mul/neg/div/abs,
-explicit natural/positive-odd inclusion into Q, Collatz trace/replay/result/carries.
+## Executable library
+
+V2 includes 36 fixed primitive IDs and seven parameterized IDs. The local
+palette offers 92 concrete signatures. V1 continues to resolve its original
+13 operations.
+
+| Area | Implemented operations and semantics |
+|---|---|
+| Structure | Typed identity, pair, first, second. Projections carry information-loss metadata |
+| Naturals and integers | Exact arithmetic, partial predecessor, Euclidean quotient and remainder, explicit inclusions |
+| Rationals | Exact arithmetic, reciprocal, construction from numerator and positive denominator, canonical numerator and denominator |
+| Sequences | Length, half-open slice, concatenation, and exact additive folds for Nat, Int, and Q |
+| Carry and Collatz | Checked replay, generation and one step, state and carry projection, signal slice and concatenation, explicit conversion of positive exponents to and from the carry role |
+
+`int_divmod` uses `a=bq+r` and `0≤r<|b|`, including for a negative divisor.
+Carry concatenation joins signals in order. Seed-dependent replay validates the
+resulting prefix as a separate operation. The typed `CarrySeq` role remains
+visible across those operations.
+
+## Later library families
 
 Planned primitives and constructions, not implementation claims:
 
@@ -46,8 +69,8 @@ Planned primitives and constructions, not implementation claims:
 | numbertheory | valuation, digit/carry, primality, congruence, CRT | valuation at zero, bases, coprimality |
 | collatz | accelerated step, trace, replay, projection, segment composition | positive odd seed, checked carry and window |
 
-The first vertical slice should implement core.object, number.nat/int/rat, sequence,
-and collatz before speculative category machinery or advanced transforms.
+These families can extend the same exact contract registry as their type and
+evidence requirements become concrete.
 
 ## Evidence requirements
 
