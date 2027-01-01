@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mathloom — Math workbench</title>
+<style>
+:root{color-scheme:dark;--bg:#101519;--surface:#192227;--panel:#202b31;--line:#35454b;--text:#e8eee9;--muted:#a6b7b7;--mint:#a0edc1;--blue:#91c8ff;--amber:#f6cf8f;--rose:#ffb2ad;--radius:13px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}button,input{font:inherit}button{color:inherit;cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:3px}button{border:1px solid var(--line);border-radius:9px;background:var(--panel)}header{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:17px 24px;border-bottom:1px solid var(--line);background:#151d21}h1,h2,h3,p{margin:0}h1{font-size:20px;letter-spacing:-.5px;font-weight:660}h2{font-size:18px;letter-spacing:-.3px;font-weight:620}h3{font-size:14px;font-weight:680}.brand{display:flex;align-items:center;gap:10px}.brand-mark{width:27px;height:27px;border:2px solid var(--mint);transform:rotate(45deg);border-radius:5px;display:grid;place-items:center}.brand-mark:after{content:"";width:9px;height:9px;border:2px solid var(--mint);border-radius:50%}.subtle{color:var(--muted);font-size:12px}.viewtoggle{display:flex;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--bg)}.viewtoggle button{border:0;background:transparent;padding:6px 12px;font-size:12px}.viewtoggle button[aria-pressed=true]{background:#344b45;color:var(--mint);font-weight:650}
+.layout{display:grid;grid-template-columns:210px minmax(0,1fr) 290px;max-width:1500px;margin:auto;min-height:calc(100dvh - 76px)}aside{padding:20px 16px;background:#151d21}.left{border-right:1px solid var(--line)}.right{border-left:1px solid var(--line)}.examples{display:grid;gap:8px;margin-top:14px}.examples button{text-align:left;padding:11px 12px;background:transparent}.examples button strong{display:block;font-size:14px}.examples button span{font-size:12px;color:var(--muted)}.examples button[aria-pressed=true]{background:#253e35;border-color:#548b72}.examples button[aria-pressed=true] strong{color:var(--mint)}.tip{margin-top:22px;font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:14px}.main{padding:20px;min-width:0}.heading{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}.live{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mint);white-space:nowrap}.live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--mint);box-shadow:0 0 12px #a0edc155}.workspace{border:1px solid var(--line);border-radius:var(--radius);background-color:#151d21;background-image:radial-gradient(#34444a 1px,transparent 1px);background-size:17px 17px;padding:20px 14px 17px;overflow:auto}.graph{display:flex;align-items:center;min-width:max-content;gap:0;justify-content:center}.node{width:135px;text-align:left;background:#202c31;border:1px solid #43585b;padding:10px 10px 9px;border-radius:10px;min-height:103px;position:relative;box-shadow:0 6px 15px #0003}.node[aria-pressed=true]{border:2px solid var(--mint);padding:9px 9px 8px}.node .kind{font-size:11px;color:var(--muted);display:block}.node .name{display:block;font-size:13px;line-height:1.35;font-weight:650;margin:3px 0}.node .value{font:600 17px/1.3 ui-monospace,monospace;color:var(--mint);display:block;overflow-wrap:anywhere}.node .sig{display:block;font-size:10px;color:var(--blue);margin-top:5px;overflow-wrap:anywhere}.node.source{background:#263e37;border-color:#5c9b7a}.node.output{background:#263744;border-color:#5d87a5}.node.output .value{color:var(--blue)}.wire{width:31px;height:2px;background:#a0edc1;position:relative;flex:none}.wire::after{content:"";position:absolute;right:0;top:-3px;width:7px;height:7px;border-top:2px solid var(--mint);border-right:2px solid var(--mint);transform:rotate(45deg)}.workspace-note{margin-top:13px;font-size:11px;color:var(--muted)}.equation{margin:12px 0 20px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);padding:13px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.eq-text{font:500 20px/1.4 ui-serif,Georgia,serif;overflow-wrap:anywhere}.result{font:650 21px/1.3 ui-monospace,monospace;color:var(--mint);overflow-wrap:anywhere}.chart-panel{border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);padding:14px 15px 7px}.chart-heading{display:flex;justify-content:space-between;gap:12px;align-items:center}.chart{width:100%;height:250px;display:block}.plot-desc{font-size:12px;color:var(--muted);padding:0 0 8px}.panel-title{display:flex;justify-content:space-between;align-items:center;margin-bottom:13px}.reset{background:transparent;padding:4px 8px;font-size:12px;color:var(--muted)}.control{margin-bottom:16px}.control-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.control label{font-size:13px;font-weight:550}.number{width:76px;color:var(--text);background:var(--bg);border:1px solid var(--line);padding:6px 8px;border-radius:7px;text-align:right;font-variant-numeric:tabular-nums}.control input[type=range]{width:100%;accent-color:var(--mint);margin:9px 0 0;cursor:pointer}.range-limits{font-size:11px;color:var(--muted);display:flex;justify-content:space-between}.inspector{padding-top:14px;border-top:1px solid var(--line);margin-top:15px}.inspector p{font-size:13px;color:var(--muted);margin-top:6px}.signature{font-size:12px;color:var(--blue);font-family:monospace;margin-top:8px}.properties{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}.property{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid #35454b88;font-size:12px}.verdict{font-weight:650;text-align:right;white-space:nowrap}.yes{color:var(--mint)}.no{color:var(--rose)}.unknown{color:var(--amber)}.property-note{font-size:11px;color:var(--muted);margin-top:9px}.detail-only{display:none}.detail .detail-only{display:block}.detail .node .sig{display:block}.node .sig{display:none} .mobile-controls:empty{display:none}.notice{font-size:12px;color:var(--amber);margin-bottom:10px}.hidden{display:none!important}
+@media(max-width:1170px){.layout{grid-template-columns:180px minmax(0,1fr) 260px}.main{padding:14px}.graph{justify-content:start}.node{width:120px}.wire{width:23px}}
+@media(max-width:900px){.layout{grid-template-columns:minmax(0,1fr) 260px}.left{grid-column:1/-1;border-right:0;border-bottom:1px solid var(--line);padding:12px 15px}.left h3,.left .tip{display:none}.examples{display:flex;margin:0;gap:7px;overflow:auto}.examples button{flex:1;min-width:103px;padding:8px}.examples button span{display:none}}
+@media(max-width:630px){header{padding:11px 13px;gap:8px}.brand-mark{width:21px;height:21px}.brand-mark:after{width:6px;height:6px}.brand{gap:12px}.brand .subtle{display:none}h1{font-size:17px}.viewtoggle button{padding:6px 8px}.layout{display:flex;flex-direction:column}.left{order:0}.main{order:1;padding:12px}.right{order:2;border:0;border-top:1px solid var(--line);padding:15px}.workspace{padding:14px 10px}.node{width:119px;min-height:95px}.wire{width:21px}.chart{height:205px}.equation{margin-bottom:12px;padding:10px 12px}.eq-text{font-size:18px}.result{font-size:17px}.controls{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.control{min-width:0}.control-top{gap:4px}.control label{font-size:12px}.number{width:63px}.control input[type=range]{min-height:25px}.mobile-controls{border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);padding:12px;margin-bottom:12px}.control{margin-bottom:8px}.right .inspector{padding-top:0;border-top:0;margin-top:0}}
+@media(prefers-reduced-motion:no-preference){.node,.examples button{transition:border-color .12s,background .12s}}
+</style>
+</head>
+<body>
+<header><div class="brand"><span class="brand-mark" aria-hidden="true"></span><div><h1>Mathloom</h1><div class="subtle">Mathematical workbench</div></div></div><div class="viewtoggle" role="group" aria-label="Level of detail"><button id="explore" aria-pressed="true">Explore</button><button id="inspect" aria-pressed="false">Inspect</button></div></header>
+<div class="layout">
+<aside class="left"><h3>Try an example</h3><nav class="examples" aria-label="Example diagrams"><button aria-pressed="true" data-example="line"><strong>A straight line</strong><span>Change slope and intercept</span></button><button aria-pressed="false" data-example="quad"><strong>A parabola</strong><span>Explore a curved function</span></button><button aria-pressed="false" data-example="collatz"><strong>Collatz</strong><span>Follow a number's path</span></button></nav><div class="tip">Change a value to update the diagram and plot. Select any box to see what it does.</div></aside>
+<main class="main"><div class="heading"><div><h2 id="title">A straight line</h2><p class="subtle" id="description">See how a number becomes a point on a line.</p></div><span class="live">Live</span></div><div class="workspace" aria-label="Mathematical diagram"><div id="graph" class="graph"></div><p class="workspace-note">Select a box to inspect its operation.</p></div><div class="equation"><div><div class="subtle">Equation</div><div class="eq-text" id="equation"></div></div><div><div class="subtle">Result</div><output class="result" id="result" aria-live="polite"></output></div></div><div class="mobile-controls" id="mobileControls"></div><section class="chart-panel"><div class="chart-heading"><h3 id="plotTitle">Live graph</h3><span class="subtle" id="plotCaption">The dot is your current input.</span></div><canvas class="chart" id="plot" role="img" aria-label="Live mathematical plot"></canvas><p class="plot-desc" id="plotDesc"></p></section></main>
+<aside class="right" id="rightPanel"><section id="controlPanel"><div class="panel-title"><h3>Change values</h3><button class="reset" id="reset">Reset</button></div><div class="controls" id="controls"></div><div class="notice hidden" id="notice" role="status"></div></section><section class="inspector"><h3 id="nodeTitle">Input</h3><p id="nodeDescription"></p><div class="signature detail-only" id="nodeSignature"></div><p class="detail-only" id="nodeContract"></p></section><section class="properties detail-only" aria-label="Semantic property ledger"><h3>Property ledger</h3><div id="properties"></div><p class="property-note" id="propertyNote"></p></section></aside>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const defaults={line:{x:2,m:1.5,b:1},quad:{x:2,a:1,h:0,k:0},collatz:{n:7,w:5}};
+const specs={
+ line:[["x","Input x",-10,10,.25],["m","Slope",-3,3,.25],["b","Intercept",-5,5,.25]],
+ quad:[["x","Input x",-5,5,.25],["a","Curvature",-2,2,.25],["h","Horizontal shift",-4,4,.25],["k","Vertical shift",-5,5,.25]],
+ collatz:[["n","Odd seed",1,99,2],["w","Steps",0,12,1]]
+};
+let example="line",state={...defaults.line},selected=0,detail=false;
+let chartModel=null;
+const fmt=n=>typeof n==="bigint"?n.toString():(Math.round(n*10000)/10000).toString();
+const signed=n=>n<0?"− "+fmt(-n):"+ "+fmt(n);
+const property=(name,condition,unknown=false)=>({name,status:unknown?"Not observed":condition?"Holds":"Doesn't hold",cls:unknown?"unknown":condition?"yes":"no"});
+function model(){
+ if(example==="line"){
+  let {x,m,b}=state,f=t=>m*t+b,y=f(x);
+  return {title:"A straight line",description:"See how a number becomes a point on a line.",equation:`y = ${fmt(m)}x ${signed(b)}`,result:y,plot:f,range:[-10,10],point:[x,y],
+   nodes:[["Input","Input x",x,"ℝ","Choose the starting value.","The real-valued input."],["Operation","Multiply",m*x,"ℝ → ℝ",`Multiply by the slope, ${fmt(m)}.`,"Scaling is a linear map."],["Operation","Add",y,"ℝ → ℝ",`Add the intercept, ${fmt(b)}.`,"A translation is affine."],["Output","Result y",y,"ℝ","The value of the function at this input.","The diagram denotes x ↦ mx + b."]],
+   props:[property("Constant slope",true),property("Through origin",b===0),property("Increasing",m>0),property("Linear in x",b===0)],note:"Derived from this fixed real-valued affine model; the plotted curve is a numerical rendering."}
+ }
+ if(example==="quad"){
+  let {x,a,h,k}=state,f=t=>a*(t-h)**2+k,y=f(x);
+  return {title:"A parabola",description:"Change its width, direction and position.",equation:`y = ${fmt(a)}(x ${signed(-h)})² ${signed(k)}`,result:y,plot:f,range:[-5,5],point:[x,y],
+   nodes:[["Input","Input x",x,"ℝ","Choose a number.","Scalar input."],["Operation","Shift",x-h,"ℝ → ℝ",`Subtract the horizontal shift, ${fmt(h)}.`,"An affine translation."],["Operation","Square",(x-h)**2,"ℝ → ℝ","Multiply the shifted number by itself.","Nonnegative polynomial operation."],["Output","Scale + shift",y,"ℝ → ℝ",`Multiply by ${fmt(a)} and add ${fmt(k)}.`,"A fixed affine map on the squared value."]],
+   props:[property("Symmetric around x = h",true),property("Opens upwards",a>0),property("Nonconstant",a!==0),property("Affine",a===0)],note:"Derived from this fixed quadratic family; the special case a = 0 is constant."}
+ }
+ let seed=BigInt(state.n),n=seed,carries=[];
+ for(let i=0;i<state.w;i++){let v=3n*n+1n,a=0;while(v%2n===0n){v/=2n;a++}n=v;carries.push(a)}
+ // Reconstruct the exact chronological prefix from the affine convolution.
+ let states=[seed],A=1n,B=0n,D=1n;
+ for(let a of carries){A*=3n;B=3n*B+D;D*=2n**BigInt(a);let num=A*seed+B;if(num%D!==0n||(num/D)%2n!==1n)throw Error("Invalid carry prefix");states.push(num/D)}
+ n=states.at(-1);
+ let positiveOdd=states.every(v=>v>0n&&v%2n===1n),descent=states.slice(1).every((v,i)=>v<states[i]),
+ residue=states.every(v=>v%3n!==0n),identity=carries.every((a,i)=>3n*states[i]+1n===2n**BigInt(a)*states[i+1]),
+ relation=carries.every((a,i)=>states[i+1]%3n===(a%2===0?1n:2n));
+ return {title:"Collatz",description:"Watch an odd number change at each step.",equation:"n′ = (3n + 1) / 2ᵃ",result:n,trace:states.map(Number),range:[0,Math.max(1,state.w)],point:[state.w,Number(n)],
+  nodes:[["Input","Odd seed",BigInt(state.n),"OddPositive","The starting odd positive integer.","The input must be odd and positive."],["Operation","Carry sequence",carries.length?carries.join(", "):"—","Odd × ℕ → Seq(ℕ⁺)","Count how many factors of two are removed at each step.","a = v₂(3n + 1), using exact integers."],["Operation","Replay",states.length+" states","Odd × Seq × ℕ ⇀ Trace","Read the carry sequence and reconstruct the trajectory.","Carry-conditioned recurrence; every prefix is validated by the generator."],["Output","Final state",n,"OddPositive","The result after your selected number of steps.","A finite window, not proof of eventual convergence."]],
+  props:[property("Positive and odd",positiveOdd),property("Strict descent",descent,!carries.length),property("All states nonzero mod 3",residue),property("Exact carry identity",identity,!carries.length),property("Carry parity / residue",relation,!carries.length),property("Final state is 1",n===1n)],note:"Finite-window observations only. Exact integer trajectory; chart coordinates are numerical."}
+}
+function makeControls(){
+ $("controls").replaceChildren();
+ for(const [id,label,min,max,step] of specs[example]){
+  const box=document.createElement("div");box.className="control";
+  box.innerHTML=`<div class="control-top"><label for="range-${id}">${label}</label><input class="number" id="value-${id}" type="number" min="${min}" max="${max}" step="${step}" value="${state[id]}" aria-label="${label} numeric value"></div><input id="range-${id}" type="range" min="${min}" max="${max}" step="${step}" value="${state[id]}"><div class="range-limits"><span>${min}</span><span>${max}</span></div>`;
+  $("controls").append(box);let number=$("value-"+id),range=$("range-"+id);
+  range.addEventListener("input",()=>{state[id]=Number(range.value);number.value=state[id];render()});
+  number.addEventListener("input",()=>{let v=Number(number.value);if(number.value===""||!Number.isFinite(v)||v<min||v>max||number.validity.stepMismatch||(id==="n"&&(!Number.isInteger(v)||v%2!==1))||(id==="w"&&!Number.isInteger(v))){$("notice").textContent="Enter a valid value in the indicated range."; $("notice").classList.remove("hidden");return}state[id]=v;range.value=v;render()});
+  number.addEventListener("blur",()=>{number.value=state[id];$("notice").classList.add("hidden")});
+ }
+}
+function render(){
+ $("notice").classList.add("hidden");let m=model();chartModel=m;
+ $("title").textContent=m.title;$("description").textContent=m.description;$("equation").textContent=m.equation;$("result").textContent=fmt(m.result);
+ let graph=$("graph"),buttons=graph.querySelectorAll(".node");
+ // Preserve existing controls and keyboard focus during live updates.
+ if(buttons.length!==m.nodes.length){graph.replaceChildren();m.nodes.forEach((node,i)=>{if(i){let wire=document.createElement("span");wire.className="wire";wire.setAttribute("aria-hidden","true");graph.append(wire)}let b=document.createElement("button");b.className="node";b.setAttribute("aria-pressed","false");b.innerHTML='<span class="kind"></span><span class="name"></span><span class="value"></span><span class="sig"></span>';b.addEventListener("click",()=>{selected=i;render()});graph.append(b)});buttons=graph.querySelectorAll(".node")}
+ m.nodes.forEach((n,i)=>{let b=buttons[i];b.className="node "+(i===0?"source":i===m.nodes.length-1?"output":"");b.setAttribute("aria-pressed",String(i===selected));b.querySelector(".kind").textContent=n[0];b.querySelector(".name").textContent=n[1];b.querySelector(".value").textContent=fmtNode(n[2]);b.querySelector(".sig").textContent=n[3]});
+ let n=m.nodes[selected];$("nodeTitle").textContent=n[1];$("nodeDescription").textContent=n[4];$("nodeSignature").textContent=n[3];$("nodeContract").textContent=n[5];
+ $("properties").replaceChildren();for(let p of m.props){let row=document.createElement("div");row.className="property";let label=document.createElement("span");label.textContent=p.name;let value=document.createElement("span");value.className="verdict "+p.cls;value.textContent=p.status;row.append(label,value);$("properties").append(row)}$("propertyNote").textContent=m.note;
+ $("plotTitle").textContent=m.trace?"Trajectory":"Live graph";$("plotCaption").textContent=m.trace?"Step by step":"The dot is your current input."; $("plotDesc").textContent=m.trace?("States: "+m.trace.join(" → ")):("At x = "+fmt(m.point[0])+", y = "+fmt(m.point[1]));$("plot").setAttribute("aria-label",$("plotDesc").textContent);draw();
+}
+function fmtNode(v){return typeof v==="string"?v:fmt(v)}
+function draw(){
+ if(!chartModel)return;
+ let m=chartModel,c=$("plot"),r=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1;if(r.width<1||r.height<1)return;c.width=Math.round(r.width*dpr);c.height=Math.round(r.height*dpr);let ct=c.getContext("2d");ct.scale(dpr,dpr);
+ let w=r.width,h=r.height,l=40,t=14,rr=14,b=29,[xmin,xmax]=m.range;
+ let points=m.trace?m.trace.map((v,i)=>[i,v]):Array.from({length:161},(_,i)=>{let x=xmin+(xmax-xmin)*i/160;return [x,m.plot(x)]});
+ let ys=points.map(p=>p[1]).concat(0),ymin=Math.min(...ys),ymax=Math.max(...ys);let spread=ymax-ymin;if(spread===0){ymin-=1;ymax+=1}else{ymin-=spread*.08;ymax+=spread*.08}
+ let px=x=>l+(x-xmin)/(xmax-xmin)*(w-l-rr),py=y=>t+(ymax-y)/(ymax-ymin)*(h-t-b);
+ ct.font="11px system-ui";ct.lineWidth=1;ct.fillStyle="#a6b7b7";ct.strokeStyle="#35454b";ct.textAlign="right";
+ for(let i=0;i<=4;i++){let y=ymin+(ymax-ymin)*i/4;let v=py(y);ct.beginPath();ct.moveTo(l,v);ct.lineTo(w-rr,v);ct.stroke();ct.fillText(fmt(Math.round(y*10)/10),l-5,v+4)}
+ ct.textAlign="center";let ticks=m.trace?Array.from({length:Math.floor(xmax/Math.max(1,Math.ceil(xmax/4)))+1},(_,i)=>i*Math.max(1,Math.ceil(xmax/4))):Array.from({length:5},(_,i)=>xmin+(xmax-xmin)*i/4);if(m.trace&&ticks.at(-1)!==xmax)ticks.push(xmax);for(let x of ticks){let v=px(x);ct.beginPath();ct.moveTo(v,t);ct.lineTo(v,h-b);ct.stroke();ct.fillText(fmt(Math.round(x*10)/10),v,h-10)}
+ ct.strokeStyle="#667d80";ct.beginPath();ct.moveTo(l,py(0));ct.lineTo(w-rr,py(0));ct.stroke();if(xmin<=0&&xmax>=0){ct.beginPath();ct.moveTo(px(0),t);ct.lineTo(px(0),h-b);ct.stroke()}
+ ct.strokeStyle="#a0edc1";ct.lineWidth=2.5;ct.beginPath();points.forEach(([x,y],i)=>{i?ct.lineTo(px(x),py(y)):ct.moveTo(px(x),py(y))});ct.stroke();
+ if(m.trace){ct.fillStyle="#a0edc1";points.forEach(([x,y])=>{ct.beginPath();ct.arc(px(x),py(y),3.5,0,2*Math.PI);ct.fill()})}
+ ct.fillStyle="#91c8ff";ct.strokeStyle="#101519";ct.lineWidth=2;ct.beginPath();ct.arc(px(m.point[0]),py(m.point[1]),6,0,2*Math.PI);ct.fill();ct.stroke()
+}
+function setExample(id){example=id;state={...defaults[id]};selected=0;document.querySelectorAll("[data-example]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.example===id)));makeControls();render()}
+function setDetail(v){detail=v;document.body.classList.toggle("detail",v);$("explore").setAttribute("aria-pressed",String(!v));$("inspect").setAttribute("aria-pressed",String(v));render()}
+document.querySelectorAll("[data-example]").forEach(b=>b.addEventListener("click",()=>setExample(b.dataset.example)));
+$("reset").addEventListener("click",()=>setExample(example));$("explore").addEventListener("click",()=>setDetail(false));$("inspect").addEventListener("click",()=>setDetail(true));new ResizeObserver(draw).observe($("plot"));
+const mobile=matchMedia("(max-width:630px)");
+function placeControls(){
+ const panel=$("controlPanel");
+ if(mobile.matches){$("mobileControls").append(panel)}else{$("rightPanel").prepend(panel)}
+}
+mobile.addEventListener("change",placeControls);placeControls();setExample("line");
+</script>
+</body>
+</html>

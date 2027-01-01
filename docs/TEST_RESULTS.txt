@@ -1,0 +1,70 @@
+test_collatz_roundtrip (test_document.Documents.test_collatz_roundtrip) ... ok
+test_different_term_hash (test_document.Documents.test_different_term_hash) ... ok
+test_duplicate_key (test_document.Documents.test_duplicate_key) ... ok
+test_forged_term_type (test_document.Documents.test_forged_term_type) ... ok
+test_invalid_wire (test_document.Documents.test_invalid_wire) ... ok
+test_partiality_retained (test_document.Documents.test_partiality_retained) ... ok
+test_primitive_version (test_document.Documents.test_primitive_version) ... ok
+test_roundtrip (test_document.Documents.test_roundtrip) ... ok
+test_spacing_not_semantic (test_document.Documents.test_spacing_not_semantic) ... ok
+test_unknown_primitive (test_document.Documents.test_unknown_primitive) ... ok
+test_version (test_document.Documents.test_version) ... ok
+test_abort_preserves_counterexample_not_success (test_observe.Observations.test_abort_preserves_counterexample_not_success) ... ok
+test_cross_property_parity_residue (test_observe.Observations.test_cross_property_parity_residue) ... ok
+test_duplicate_ids (test_observe.Observations.test_duplicate_ids) ... ok
+test_frame_raw_and_transported (test_observe.Observations.test_frame_raw_and_transported) ... ok
+test_inconclusive (test_observe.Observations.test_inconclusive) ... ok
+test_no_implicit_graph_change (test_observe.Observations.test_no_implicit_graph_change) ... ok
+test_nonboolean_observation (test_observe.Observations.test_nonboolean_observation) ... ok
+test_observer_failure_does_not_change_math (test_observe.Observations.test_observer_failure_does_not_change_math) ... ok
+test_source_collision_rejected (test_observe.Observations.test_source_collision_rejected) ... ok
+test_verdicts_and_witnesses (test_observe.Observations.test_verdicts_and_witnesses) ... ok
+test_window_changes_terminal (test_observe.Observations.test_window_changes_terminal) ... ok
+test_zero_window_not_vacuous (test_observe.Observations.test_zero_window_not_vacuous) ... ok
+test_affine (test_semantics.Semantics.test_affine) ... ok
+test_cancellation (test_semantics.Semantics.test_cancellation) ... ok
+test_collatz_validation (test_semantics.Semantics.test_collatz_validation) ... ok
+test_constant_divisor (test_semantics.Semantics.test_constant_divisor) ... ok
+test_graph (test_semantics.Semantics.test_graph) ... ok
+test_impossible_domain (test_semantics.Semantics.test_impossible_domain) ... ok
+test_linear (test_semantics.Semantics.test_linear) ... ok
+test_no_cycle (test_semantics.Semantics.test_no_cycle) ... ok
+test_nonlinear (test_semantics.Semantics.test_nonlinear) ... ok
+test_opaque (test_semantics.Semantics.test_opaque) ... ok
+test_partial_not_elided (test_semantics.Semantics.test_partial_not_elided) ... ok
+test_reject_bad_syntax (test_semantics.Semantics.test_reject_bad_syntax) ... ok
+test_replay_holdout (test_semantics.Semantics.test_replay_holdout) ... ok
+test_type_error (test_semantics.Semantics.test_type_error) ... ok
+test_wrong_wire (test_semantics.Semantics.test_wrong_wire) ... ok
+test_zero (test_semantics.Semantics.test_zero) ... ok
+
+----------------------------------------------------------------------
+Ran 39 tests in 0.035s
+
+OK
+UI template models: 9 targeted assertions and 650 direct-vs-replay comparisons passed.
+x+y                  affine=proved  linear=proved  degree=1    dependencies=('x', 'y') obligations=()
+x*y                  affine=refuted linear=refuted degree=2    dependencies=('x', 'y') obligations=()
+3*x+2                affine=proved  linear=refuted degree=1    dependencies=('x',) obligations=()
+x*x-x*x+y            affine=proved  linear=proved  degree=1    dependencies=('y',) obligations=()
+x/(3-1)              affine=proved  linear=proved  degree=1    dependencies=('x',) obligations=()
+x/x-x/x              affine=unknown linear=unknown degree=None dependencies=None obligations=('denominator nonzero', 'denominator nonzero')
+abs(x)               affine=unknown linear=unknown degree=None dependencies=None obligations=()
+window=0: 7
+window=1: 11
+window=2: 17
+window=3: 13
+window=4: 5
+window=5: 1
+halted=True; result=1; events=21
+positive odd                                     verified        all selected observations checked true on a completed run
+strict chronological descent                     did_not_hold    counterexample within selected run scope
+  witness index=1: raw=(7, 11, 1), frame=(7, 11, 1)
+ternary nonzero                                  verified        all selected observations checked true on a completed run
+exact carry identity                             verified        all selected observations checked true on a completed run
+carry parity / ternary residue compatibility     verified        all selected observations checked true on a completed run
+terminal 1                                       verified        all selected observations checked true on a completed run
+unobserved spectral property                     indeterminate   no events matched this watch
+{"semantic_hash": "d025971b8d45ca982b36e30f9c5feca560f141f3f53980e7f0ac8d95e3ada95f", "inputs": {"a": "CarrySeq", "k": "Nat", "n": "OddPositive"}, "output": "OddPositive", "nodes": 2}
+{"result": 1}
+{"result": "4"}

@@ -1,0 +1,150 @@
+# Semantic preprocessor, live observers, postprocessor (SCOPE)
+
+Mathloom should compute two related things: a mathematical output and an
+evidence-bearing execution ledger of explicitly selected properties, including
+their behavior under different declared reference frames.
+
+## Architecture
+
+1. **Before execution: semantic preprocessor.** Read primitive contracts,
+   custom morphism descriptions, graph, desired properties and reference frames.
+   Typecheck observation expressions, bind their domain and quantifier, derive
+   static properties and proof prerequisites, and choose suitable instruments
+   (exact arithmetic, symbolic normalization, checked proof, finite monitoring,
+   interval bounds or counterexample search). Select evaluator only if the
+   declared semantics and requested observational contract are preserved.
+2. **During execution: property transport.** Execute the typed dataflow graph.
+   Emit immutable mathematical events with stable graph/node/port ID, expression
+   representation, chronological index, frame, backend/version and provenance.
+   Attach evidence and unresolved prerequisites to graph edges and property
+   judgments. Observe transitions as well as values.
+3. **After execution: semantic postprocessor.** Close the explicitly requested
+   scope; fold evidence under the corresponding quantifier/temporal predicate,
+   resolve conditional obligations when possible, extract counterexample
+   witnesses and output a property-status vector alongside ordinary results.
+
+An encounter with a counterexample may terminate a *property check*, but must
+not silently terminate, modify or re-route the main mathematical computation.
+Passive observation is the default. Explicitly selected active instruments may
+guide probing/optimization subject to semantic contracts and resource limits.
+
+## Property programs
+
+A watch is more than a Boolean predicate. A production specification needs:
+
+- stable property ID, definition and version;
+- typed subject(s), including morphism, value, transition, edge, path or diagram;
+- context and assumptions; source and reference frame; transport definition,
+  kind and its proof/limitations;
+- scope: per event, all observed events, some event, terminal value, fixed
+  window, whole path, chronology-relative, universal quantified claim;
+- prerequisites and dependencies on other properties;
+- evidence method, precision/error policy, expected coverage and stop policy;
+- output: truth status, evidence class, witnesses, provenance and remaining
+  obligations.
+
+The current prototype implements selected value/transition observations,
+`all` and `terminal`, and exact Python predicates registered by trusted code.
+It does not parse arbitrary property forms or certify user-provided frames.
+
+## Reference frames and reduction
+
+Use explicit transport F:X→Y, with kind:
+- invertible coordinate change (an inverse and relevant preservation laws);
+- quotient / projection (potential information loss);
+- observable (may collapse distinctions);
+- approximation (error bounds, convergence and precision policy).
+
+A property P in X and property Q in Y may be related by
+P(x)⇒Q(F(x)), Q(F(x))⇒P(x), P(x)⇔Q(F(x)), or no established implication.
+The processor must not assume equivalence solely because F is called a frame.
+
+Always preserve original values, transport results and transport provenance
+(subject to an explicit retention policy); do not infer a source-level property
+from a lossy residue/spectrum unless the required implication is certified.
+If a future monitor compares quantities across frames/branches, align
+chronology, domains, units, orientation and basis first.
+
+## Interaction graph of properties
+
+In parallel to the dataflow graph, compile a directed network of property
+judgments tied to subjects and scopes. Its arcs represent explicit proof rules,
+conditional dependencies, implication, incompatibility, equivalence or
+observation requirements. For example, a valid carry identity can imply a
+modular consequence, while a missing carry invalidates that route. Rules
+require their assumptions, not merely compatible statuses. Co-occurrence is
+not evidence of a mechanism; learn candidate rules but certify separately.
+
+For each transition n→m with carry a in accelerated Collatz:
+
+  3n+1=2^a m
+
+  => 2^a m ≡ 1 (mod 3)
+
+  => m ≡ (-1)^a (mod 3)
+
+This is an exact mathematical dependency between two different projections of
+a chronological event: the dyadic expenditure parity and the ternary landing
+residue. It does not establish trajectory convergence, and it does not require
+a universal monotonic descent claim.
+
+The prototype checks the exact identity and this transported cross-property
+relation independently for each completed transition. A mutated relation (the
+opposite residue for each parity) is explicitly rejected in tests. A future
+rule engine should discharge the modular consequence from the identity using
+checked algebra, while retaining the raw measured/derived views.
+
+## Verdict semantics
+
+Use separate run status, property status, and evidence class:
+- **Verified (finite scope):** matching observations exist, declared scope
+  completed normally, all selected checks true. This is not universal proof.
+- **Did not hold:** a valid witness falsifies the selected property on its
+  selected scope. A counterexample to an all-events watch remains valid
+  even if the run later aborts.
+- **Indeterminate:** no observations, unresolved domain/frame, inconclusive
+  computation, observer failure, or incomplete scope without decisive witness.
+- Future: conditional, not applicable, conflicting evidence, formally proved,
+  refuted universally by a valid counterexample; define these with explicit
+  contexts and evidence, not labels inferred from execution alone.
+
+For terminal watches, failure to halt normally keeps the terminal verdict
+indeterminate. A false intermediate event does not refute a terminal predicate.
+For all-events watches, empty matched scope is indeterminate by deliberate
+monitor-coverage policy; distinguish that from logically vacuous quantification
+if the user instead asks a formal empty-domain question.
+
+Keep actual run outcomes separate (normal halt/window completion, convergence,
+explicit user stop, resource budget, mathematical undefinedness, backend error).
+The prototype distinguishes expected execution errors and normal completion
+only; it does not implement timeout, cancellation or a complete halt taxonomy.
+
+## Acceptance tests
+
+Existing prototype: 12 observer tests plus the previous 16 semantic tests.
+- Positive controls: odd-positive Collatz states, exact carry identity, ternary
+  nonzero residues, terminal 1 at window 5.
+- Negative/mutation: strict chronological descent fails at 7→11; opposite
+  parity/residue relation fails; terminal 1 fails at window 4.
+- Null: missing events, zero-transition window, inconclusive predicate.
+- Observer failure: broken transport and non-Boolean predicate become
+  indeterminate without changing calculation result.
+- Abort: preserve witnessed failure, do not certify an unfinished scope.
+- Frame: preserve original state and reduced residues; do not mark frame
+  transport itself certified.
+- Names: prevent collisions with derived trace observation paths.
+
+Next:
+1. Add typed declarative watch IR with event selectors and observation coverage.
+2. Emit streaming internal node events with persistent chronological IDs; the
+   current Collatz trace is expanded only at node completion.
+3. Use reference-frame metadata and transport checks, property-rule graph with
+   scope/proof references, noncommutative and lossy-transform counterexamples.
+4. Add multi-input/time joins, quantifiers, interval predicates, unknown conditions,
+   prerequisite proof discharge and trace-aware rewrite testing.
+5. Separate finite run reports from formal proof certificates, resource guard,
+   explainable instrumentation selection, inspector and immutable event export.
+
+This architecture provides Nous with rich learning data: which properties were
+preserved, under which transformation and conditions, where the first failure
+appeared, and what evidence would distinguish surviving hypotheses.
