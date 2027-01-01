@@ -49,6 +49,19 @@ Run events carry an ordinal and stable subject/index key, plus their origin.
 The origin selector distinguishes live execution, projection from a trace value,
 and a completed source value. The Python API also supports trusted callbacks.
 
+WEFT adds schema 2 scope selectors and structured event identities. An event
+names its run, module instance path, node or named port, nested term path,
+index, kind, origin and source component. For example `window/replay/trace/0`
+selects the first nested argument call in `trace`. Trace aliases can retain
+projected states while the original call retains live execution events.
+
+Source, module and run boundaries close independently. A terminal source
+watch can close before an unrelated outer operation fails. A terminal module
+watch stays open if one of its own scheduled operations fails. Coverage also
+tracks retained matches. Closure alone does not establish complete coverage.
+The computation lane and module-boundary lane have independent retention
+limits, so adding a boundary does not displace comparable evidence.
+
 ## Reference frames and reduction
 
 Use explicit transport F:X→Y, with kind:
@@ -141,12 +154,12 @@ The observer suite covers the bootstrap controls and the live, typed runtime.
   transport itself certified.
 - Names: prevent collisions with derived trace observation paths.
 
-The next event-format experiment is versioned paths for typed subgraph calls
-and nested trace-producing terms. The current live hook covers root trace and
-replay calls. The local API returns the bounded report after execution. A live
-browser protocol needs explicit delivery, retention, cancellation, and resume
-semantics. Multi-input/time joins and formal proof checking remain research
-tracks.
+The local browser protocol delivers best-effort chronological records and an
+authoritative final ledger. Interruption keeps delivered evidence open. Replay
+or resume after disconnect, multi-input/time joins, and formal proof checking
+remain open. The next delivery experiment should check a slow subscriber and
+a reconnect against a persistent bounded ledger while preserving scope and
+chronology across delivery gaps.
 
 This architecture provides Nous with rich learning data: which properties were
 preserved, under which transformation and conditions, where the first failure

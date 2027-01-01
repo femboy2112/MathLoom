@@ -9,14 +9,16 @@ import json
 import os
 from pathlib import Path
 import re
-from threading import BoundedSemaphore, Event, Lock
+from secrets import token_hex
+from threading import BoundedSemaphore, Event, Lock, Thread
 from urllib.parse import urlsplit
 
-from . import document
+from . import document, weft
 from .budget import ResourceLimit, RunCancelled, checkpoint, request_budget
 from .core import CARRY, INT, NAT, ODD, POS, Q, TRACE, Trace, valid
 from .graph import Diagram, Node
 from .infer import Analysis, compile_box
+from .live import LIVE_QUEUE_SIZE, RunFeed
 from .observe import compile_watches, execute_observed, watch_catalog
 from .watch import default_watch_selection
 
@@ -24,19 +26,28 @@ from .watch import default_watch_selection
 ROOT = Path(__file__).resolve().parent.parent
 API_VERSION = 1
 LIMITS = {"body_bytes": 512_000, "nodes": 128, "inputs": 64, "outputs": 64,
-          "watches": 16, "events": 512, "plot_samples": 129, "parallel_runs": 2}
+          "watches": 16, "events": 512, "plot_samples": 129, "parallel_runs": 2,
+          "live_pending_events": LIVE_QUEUE_SIZE}
+RUN_FIELDS = ({"document", "inputs"}, {"watches", "plot", "run_id"})
 REQUEST_FIELDS = {
     "check": ({"document"}, set()),
     "open": ({"text"}, set()),
     "formula": ({"formula", "inputs"}, set()),
-    "run": ({"document", "inputs"}, {"watches", "plot", "run_id"}),
+    "run": RUN_FIELDS,
+    "run-stream": RUN_FIELDS,
     "cancel": ({"run_id"}, set()),
+    "group": ({"document", "nodes", "name"}, {"watches"}),
+    "ungroup": ({"document", "instance"}, {"watches"}),
+    "box-export": ({"document", "definition"}, set()),
+    "box-import": ({"document", "text"}, set()),
+    "box-revise": ({"document", "instance", "body"}, {"watches"}),
 }
 STATIC_FILES = {
     "/": ("workbench.html", "text/html; charset=utf-8"),
     "/workbench.html": ("workbench.html", "text/html; charset=utf-8"),
     "/workbench.css": ("workbench.css", "text/css; charset=utf-8"),
     "/workbench.js": ("workbench.js", "text/javascript; charset=utf-8"),
+    "/weft.js": ("weft.js", "text/javascript; charset=utf-8"),
 }
 INTEGER = re.compile(r"[+-]?[0-9]+")
 RATIONAL = re.compile(r"[+-]?(?:[0-9]+(?:/[0-9]+|\.[0-9]+)?|\.[0-9]+)")
@@ -163,7 +174,10 @@ def _read_document(raw):
         raise ResourceLimit("Too many nodes for a workbench request.")
     if type(raw.get("inputs")) is dict and len(raw["inputs"]) > LIMITS["inputs"]:
         raise ResourceLimit("Too many graph inputs for a workbench request.")
-    if type(raw.get("output")) is dict and len(raw["output"]) > LIMITS["outputs"]:
+    output = raw.get("output")
+    if raw.get("schema") == 3 and type(output) is dict:
+        output = output.get("named")
+    if type(output) is dict and len(output) > LIMITS["outputs"]:
         raise ResourceLimit("Too many named outputs for a workbench request.")
     return document.decode(raw)
 
@@ -185,7 +199,8 @@ def _read_workspace(text):
     if type(raw) is dict and raw.get("kind") == "mathloom-workbench":
         if type(raw.get("version")) is not int or raw["version"] != API_VERSION:
             raise ValueError("This workbench file version is unsupported.")
-        if raw.keys() - {"kind", "version", "document", "inputs", "plot", "positions", "exampleId", "watches", "formulas"}:
+        if raw.keys() - {"kind", "version", "document", "inputs", "plot", "positions", "exampleId",
+                         "watches", "formulas", "boxLabels"}:
             raise ValueError("Unexpected field in the workbench file.")
         inputs = raw.get("inputs", {})
         if type(inputs) is not dict:
@@ -231,7 +246,7 @@ def _sample_plot(diagram, inputs, spec):
     # Exact point samples do not establish continuity between them. Only the
     # full-domain polynomial certificate in the selected rational slice licenses
     # a connected polyline preview. Everything else remains visible as samples.
-    result = {"input": name, "output": diagram.output, "status": "sampled",
+    result = {"input": name, "output": document.encode_source(diagram.output), "status": "sampled",
               "connection": "samples-only", "points": points}
     try:
         analysis = diagram.analyze(fixed_inputs={key: value for key, value in inputs.items()
@@ -257,7 +272,12 @@ def _example_diagrams():
         binary("scale", "mul", "a", "square"), binary("parabola", "add", "scale", "c"),
     ), "parabola")
     collatz = document.loads((ROOT / "examples" / "collatz.json").read_text(encoding="utf-8"))
+    carry_box = document.loads((ROOT / "examples" / "weft_collatz.json").read_text(encoding="utf-8"))
+    plane = document.loads((ROOT / "examples" / "weft_plane.json").read_text(encoding="utf-8"))
     plot = {"input": "x", "min": "-6", "max": "6", "samples": 49}
+    carry_input = {"n": "7", "a": ["1", "1", "2", "3", "4"], "k": "5"}
+    carry_controls = {"n": {"label": "Odd seed n"}, "a": {"label": "Carry signal a"},
+                      "k": {"label": "Step window k", "min": 0, "max": 5, "step": 1}}
     return [
         {"id": "line", "label": "Line", "document": document.encode(line),
          "inputs": {"x": "2", "m": "3/2", "b": "1"}, "plot": plot,
@@ -271,9 +291,16 @@ def _example_diagrams():
                       "h": {"label": "Horizontal shift h", "min": -6, "max": 6, "step": 0.25},
                       "c": {"label": "Vertical shift c", "min": -6, "max": 6, "step": 0.25}}},
         {"id": "collatz", "label": "Collatz", "document": document.encode(collatz),
-         "inputs": {"n": "7", "a": ["1", "1", "2", "3", "4"], "k": "5"},
-         "controls": {"n": {"label": "Odd seed n"}, "a": {"label": "Carry signal a"},
-                      "k": {"label": "Step window k", "min": 0, "max": 5, "step": 1}}},
+         "inputs": carry_input, "controls": carry_controls},
+        {"id": "carry_box", "label": "Reusable carry replay", "document": document.encode(carry_box),
+         "inputs": carry_input, "controls": carry_controls},
+        {"id": "plane", "label": "Transform a point", "document": document.encode(plane),
+         "inputs": {"x": "3/2", "y": "2", "matrix": [["0", "-1"], ["1", "0"]]},
+         "controls": {"x": {"label": "Horizontal coordinate", "min": -6, "max": 6, "step": 0.25},
+                      "y": {"label": "Vertical coordinate", "min": -6, "max": 6, "step": 0.25},
+                      "matrix": {"label": "Matrix, two rows"}},
+         "watches": [{"schema": 2, "id": "point_length", "source": "length_change", "predicate": "zero",
+                      "frame": "native", "quantifier": "terminal", "scope": {"kind": "source", "path": "length_change"}}]},
         {"id": "blank", "label": "Start from scratch", "inputs": {"x": "2"},
          "document": document.encode(Diagram({"x": Q}, (), "x")), "plot": plot},
     ]
@@ -286,16 +313,25 @@ class Workbench:
         self.slots = BoundedSemaphore(LIMITS["parallel_runs"])
 
     def bootstrap(self):
-        return {"catalog": document.catalog(), "examples": _example_diagrams(),
+        examples = _example_diagrams()
+        plane = next(item["document"] for item in examples if item["id"] == "plane")
+        matrix_reference = next(node["module"] for node in plane["nodes"] if node["id"] == "apply_matrix")
+        matrix_bundle = weft.export_box(document.decode(plane), matrix_reference)
+        return {"catalog": document.catalog(), "examples": examples,
+                "standard_boxes": [{"label": "Apply 2D matrix", "bundle": matrix_bundle}],
                 "watch_catalog": _wire(watch_catalog(limit=LIMITS["watches"])), "limits": LIMITS}
 
-    def dispatch(self, route, payload):
+    @staticmethod
+    def validate_request(route, payload):
         if type(payload) is not dict or type(payload.get("version")) is not int or payload["version"] != API_VERSION:
             raise RequestError("version", "Use workbench API version 1.")
         required, optional = REQUEST_FIELDS[route]
         keys = payload.keys() - {"version"}
         if not required <= keys <= required | optional:
             raise RequestError("fields", f"Invalid fields for the {route} request.")
+
+    def dispatch(self, route, payload):
+        self.validate_request(route, payload)
         if route == "cancel":
             run_id = self._run_id(payload.get("run_id"))
             with self.lock:
@@ -304,7 +340,11 @@ class Workbench:
                     token.set()
             return {"cancelled": token is not None}
         if route == "run":
-            return self._run(payload)
+            run_id, token = self.reserve_run(payload)
+            try:
+                return self.evaluate_run(payload, run_id, token)
+            finally:
+                self.release_run(run_id)
         if not self.slots.acquire(blocking=False):
             raise RequestError("busy", "Both compute slots are busy. Try again shortly.", 503)
         try:
@@ -315,8 +355,11 @@ class Workbench:
                     diagram = _read_document(payload.get("document"))
                     return {"document": document.encode(diagram), "sha256": document.semantic_hash(diagram),
                             "analysis": _wire(diagram.analyze()), "output_type": _sort_output(diagram),
+                            "effect_sites": _wire(tuple(diagram.effect_sites())),
                             "watch_catalog": _wire(watch_catalog(diagram, limit=LIMITS["watches"]))}
-                return self._formula(payload)
+                if route == "formula":
+                    return self._formula(payload)
+                return self._edit(route, payload)
         finally:
             self.slots.release()
 
@@ -337,44 +380,71 @@ class Workbench:
         return {"term": document.encode_term(box.term), "output_type": document.encode_sort(box.output),
                 "analysis": _wire(box.analyze())}
 
-    def _run(self, payload):
-        run_id = self._run_id(payload["run_id"]) if "run_id" in payload else None
+    @staticmethod
+    def _edit(route, payload):
+        diagram = _read_document(payload["document"])
+        if route == "box-export":
+            return {"bundle": weft.export_box(diagram, payload["definition"])}
+        if route == "box-import":
+            text = payload["text"]
+            if type(text) is not str or len(text.encode("utf-8")) > LIMITS["body_bytes"]:
+                raise ValueError("Expected a bounded UTF-8 portable box file.")
+            return weft.import_box(diagram, _load_json(text))
+        if route == "group":
+            after, result, mapping = weft.group(diagram, payload["nodes"], payload["name"])
+        elif route == "ungroup":
+            after, result, mapping = weft.ungroup(diagram, payload["instance"])
+        elif route == "box-revise":
+            after, result, mapping = weft.revise(diagram, payload["instance"], payload["body"])
+        else:
+            raise RequestError("not_found", "Route was not found.", 404)
+        if "watches" in payload:
+            if type(payload["watches"]) is not list:
+                raise ValueError("Expected an array of watches to preserve.")
+            result["watches"] = weft.transport_watches(diagram, after, payload["watches"], mapping,
+                                                        limit=LIMITS["watches"])
+        return result
+
+    def reserve_run(self, payload):
+        run_id = self._run_id(payload["run_id"]) if "run_id" in payload else token_hex(16)
         token = Event()
         with self.lock:
             if run_id in self.active:
                 raise RequestError("already_running", "This run ID is already active.", 409)
             if not self.slots.acquire(blocking=False):
                 raise RequestError("busy", "Both compute slots are busy. Try again shortly.", 503)
-            if run_id is not None:
-                self.active[run_id] = token
-        try:
-            with request_budget(token):
-                diagram = _read_document(payload.get("document"))
-                inputs = _read_inputs(diagram, payload.get("inputs"))
-                watch_specs = payload.get("watches")
-                if "watches" in payload and (type(watch_specs) is not list or len(watch_specs) > LIMITS["watches"]):
-                    raise ValueError("Provide an array of at most 16 watch definitions.")
-                watches = compile_watches(diagram, watch_specs, limit=LIMITS["watches"])
-                plot_args = _plot_args(diagram, payload["plot"]) if "plot" in payload else None
-                report = execute_observed(diagram, inputs, watches, event_limit=LIMITS["events"])
-                wire_report = _wire(report)
-                if watch_specs is None:
-                    wire_report["default_watch_selection"] = default_watch_selection(diagram, limit=LIMITS["watches"])
-                data = {"status": report.status, "output": wire_report.pop("result"),
-                        "values": wire_report.pop("values"), "report": wire_report, "plot": None}
-                if run_id is not None:
-                    data["run_id"] = run_id
-                if plot_args is not None and report.status in {"completed", "undefined"}:
-                    try:
-                        data["plot"] = _sample_plot(diagram, inputs, plot_args)
-                    except (RunCancelled, ResourceLimit) as error:
-                        data["plot"] = {"status": "cancelled" if isinstance(error, RunCancelled) else "budget_exceeded",
-                                        "error": str(error), "points": []}
-                return data
-        finally:
-            with self.lock:
-                self.active.pop(run_id, None)
-                self.slots.release()
+            self.active[run_id] = token
+        return run_id, token
+
+    def release_run(self, run_id):
+        with self.lock:
+            del self.active[run_id]
+            self.slots.release()
+
+    @staticmethod
+    def evaluate_run(payload, run_id, token, *, on_event=None):
+        with request_budget(token):
+            diagram = _read_document(payload["document"])
+            inputs = _read_inputs(diagram, payload["inputs"])
+            watch_specs = payload.get("watches")
+            if "watches" in payload and type(watch_specs) is not list:
+                raise ValueError("Provide an array of watch definitions.")
+            watches = compile_watches(diagram, watch_specs, limit=LIMITS["watches"])
+            plot_args = _plot_args(diagram, payload["plot"]) if "plot" in payload else None
+            report = execute_observed(diagram, inputs, watches, run_id=run_id, on_event=on_event,
+                                      event_limit=LIMITS["events"])
+            wire_report = _wire(report)
+            if watch_specs is None:
+                wire_report["default_watch_selection"] = default_watch_selection(diagram, limit=LIMITS["watches"])
+            data = {"status": report.status, "output": wire_report.pop("result"), "run_id": run_id,
+                    "values": wire_report.pop("values"), "report": wire_report, "plot": None}
+            if plot_args is not None and report.status in {"completed", "undefined"}:
+                try:
+                    data["plot"] = _sample_plot(diagram, inputs, plot_args)
+                except (RunCancelled, ResourceLimit) as error:
+                    data["plot"] = {"status": "cancelled" if isinstance(error, RunCancelled) else "budget_exceeded",
+                                    "error": str(error), "points": []}
+            return data
 
 
 class WorkbenchServer(ThreadingHTTPServer):
@@ -389,24 +459,30 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         self.request.settimeout(10)
         super().setup()
 
-    def _respond(self, status, mime, body):
+    def _headers(self, status, mime, *, length=None):
         self.send_response(status)
         self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(len(body)))
+        if length is None:
+            self.send_header("Connection", "close")
+            self.send_header("X-Accel-Buffering", "no")
+        else:
+            self.send_header("Content-Length", str(length))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; "
                          "base-uri 'none'; object-src 'none'; frame-ancestors 'self'")
         self.end_headers()
+
+    def _respond(self, status, mime, body):
+        self._headers(status, mime, length=len(body))
         try:
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
     def _json(self, data, status=200):
-        body = json.dumps({"version": API_VERSION, "ok": status < 400, **data},
-                          ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode()
+        body = _json_bytes({"version": API_VERSION, "ok": status < 400, **data})
         self._respond(status, "application/json; charset=utf-8", body)
 
     def _error(self, code, message, status):
@@ -458,6 +534,9 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             if not 0 < length <= LIMITS["body_bytes"]:
                 raise RequestError("body_size", "Request is empty or too large.", 413)
             payload = _load_json(self.rfile.read(length).decode("utf-8"))
+            if route == "run-stream":
+                self._stream(payload)
+                return
             data = self.server.workbench.dispatch(route, payload)
             self._json(data)
         except RequestError as error:
@@ -470,6 +549,51 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._error("invalid_request", str(error), 400)
         except TimeoutError:
             self._error("request_timeout", "Request body did not arrive in time.", 408)
+
+    def _stream(self, payload):
+        workbench = self.server.workbench
+        workbench.validate_request("run-stream", payload)
+        run_id, token = workbench.reserve_run(payload)
+        feed = RunFeed(run_id)
+
+        def compute():
+            try:
+                result = workbench.evaluate_run(payload, run_id, token, on_event=feed.record)
+                kind, final = "result", {"version": API_VERSION, "ok": True, **result}
+            except (ValueError, TypeError, KeyError, ArithmeticError, SyntaxError, RecursionError,
+                    ResourceLimit, RunCancelled) as error:
+                if isinstance(error, RunCancelled):
+                    code = "cancelled"
+                elif isinstance(error, ResourceLimit):
+                    code = "budget_exceeded"
+                else:
+                    code = "invalid_request"
+                kind, final = "error", {"code": code, "message": str(error)}
+            except Exception as error:
+                self.log_error("Live computation %s failed: %s", run_id, error)
+                kind, final = "error", {"code": "backend_error", "message": "The local computation failed."}
+            finally:
+                workbench.release_run(run_id)
+            feed.finish(kind, final)
+
+        try:
+            Thread(target=compute, daemon=True).start()
+        except RuntimeError:
+            workbench.release_run(run_id)
+            raise RequestError("busy", "The local worker could not start.", 503) from None
+        self.close_connection = True
+        try:
+            self._headers(200, "application/x-ndjson; charset=utf-8")
+            for frame in feed.frames():
+                self.wfile.write(_json_bytes({"version": API_VERSION, "run_id": feed.run_id, **_wire(frame)}) + b"\n")
+                self.wfile.flush()
+        except (ConnectionError, TimeoutError):
+            # Delivery loss does not change mathematical execution or close a watched scope.
+            return
+
+
+def _json_bytes(data):
+    return json.dumps(data, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode()
 
 
 def _reject_constant(value):

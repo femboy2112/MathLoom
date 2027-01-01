@@ -1,5 +1,11 @@
+import {
+  assignOutput, definitionFor, definitionKey, nodeInputs, nodeOutputs, outputEntries,
+  runStream, sameReference, singleOutput, sourceId, sourceKey, sourceSort, visibleGraph,
+} from "/weft.js";
+
 const version = 1;
 const storageKey = "mathloom.workbench.v1";
+const libraryKey = "mathloom.box-library.v1";
 const byId = (id) => document.getElementById(id);
 const clone = (value) => structuredClone(value);
 const own = (record, key) => Object.hasOwn(record, key);
@@ -28,7 +34,7 @@ function svgElement(tag, attributes, text = "") {
 
 function displayType(sort) {
   if (typeof sort === "string") return sort === "Q" ? "Rational" : sort;
-  if (sort?.product) return sort.product.map(displayType).join(" × ");
+  if (sort?.product) return sort.product.map((part) => part?.product ? "(" + displayType(part) + ")" : displayType(part)).join(" × ");
   if (sort?.sequence) return "Sequence of " + displayType(sort.sequence);
   return "Unknown type";
 }
@@ -56,14 +62,18 @@ function exactText(value) {
   return typeof value === "string" ? value : JSON.stringify(value, null, 2);
 }
 
+function parseExactJSON(value) {
+  const lossless = value.replace(/"(?:[^"\\]|\\.)*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+    (token) => token.startsWith('"') ? token : JSON.stringify(token));
+  return JSON.parse(lossless);
+}
+
 function requestInputs() {
   return Object.fromEntries(Object.entries(session.document.inputs).map(([name, sort]) => {
     const value = session.inputs[name];
     if (typeof value === "string" && isStructured(sort)) {
       try {
-        const losslessJSON = value.replace(/"(?:[^"\\]|\\.)*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
-          (token) => token.startsWith('"') ? token : JSON.stringify(token));
-        return [name, JSON.parse(losslessJSON)];
+        return [name, parseExactJSON(value)];
       } catch {
         throw new Error(name + " needs a JSON array of values.");
       }
@@ -104,6 +114,13 @@ let traceIndex = 0;
 let tracePlayback = null;
 let eventFilter = "";
 let checkingRevision = null;
+let boxPath = [];
+let selectionMode = false;
+let groupMembers = new Set();
+let boxLibrary = [];
+let graphBusy = false;
+let nestedEventsOnly = false;
+let lastExact = null;
 
 const symbols = {
   add: "+", sub: "−", mul: "×", div: "÷", neg: "±", abs: "|x|", id: "→",
@@ -121,6 +138,8 @@ const captions = {
   line: "Change slope or intercept and watch the line move.",
   parabola: "Change the height, position, or width of the curve.",
   collatz: "Change the replay window to follow more or fewer carries.",
+  carry_box: "Follow the carry signal through two reusable boxes.",
+  plane: "Move the point or edit the matrix to see where it lands.",
   blank: "Add a block and connect it to a value to begin.",
 };
 const inputNames = {
@@ -151,15 +170,21 @@ const scalarTypes = new Set(["Q", "Int", "Nat", "PositiveNat", "OddPositive"]);
 const examples = () => bootstrap?.examples || [];
 const example = () => examples().find((item) => item.id === session?.exampleId);
 const catalog = () => bootstrap?.catalog || [];
-const sourceNode = (id) => session.document.nodes.find((node) => node.id === id);
-const isInput = (id) => own(session.document.inputs, id);
-const sourceType = (id) => isInput(id) ? session.document.inputs[id] : sourceNode(id)?.box.term.sort;
-const allSources = () => [...Object.keys(session.document.inputs), ...session.document.nodes.map((node) => node.id)];
-const outputReferences = () => {
-  const {output} = session.document;
-  if (typeof output === "string") return [output];
-  return output ? Object.values(output) : [];
-};
+const currentView = () => visibleGraph(session.document, boxPath);
+const graph = () => currentView().graph;
+const sourceNode = (id) => graph().nodes.find((node) => node.id === id);
+const isInput = (id) => own(graph().inputs, id);
+const sourceType = (reference) => sourceSort(session.document, graph(), reference);
+const allSources = () => [...Object.keys(graph().inputs), ...graph().nodes.map((node) => node.id)];
+const outputReferences = () => outputEntries(graph()).map(([, reference]) => reference).filter(Boolean);
+const workspaceType = (reference) => sourceSort(session.document, session.document, reference);
+
+function friendlyDefinition(reference) {
+  const key = definitionKey(reference);
+  const custom = own(session.boxLabels, key) ? session.boxLabels[key] : null;
+  const imported = [...boxLibrary, ...(bootstrap?.standard_boxes || [])].find((entry) => definitionKey(entry.bundle.root) === key);
+  return custom || imported?.label || reference.id.replaceAll("_", " ").replace(/^./u, (first) => first.toUpperCase());
+}
 
 function labelForInput(name) {
   const controls = example()?.controls;
@@ -169,17 +194,19 @@ function labelForInput(name) {
 }
 
 function primitiveFor(node) {
-  if (node.box.term.kind !== "call") return null;
+  if (node.box?.term.kind !== "call") return null;
   return catalog().find((row) => row.id === node.box.term.primitive &&
     sameType(row.output, node.box.term.sort) &&
     row.inputs.length === node.box.term.args.length &&
     row.inputs.every((port, i) => sameType(port.sort, node.box.term.args[i]?.sort)));
 }
 
-function sourceLabel(id) {
-  if (isInput(id)) return labelForInput(id);
+function sourceLabel(reference) {
+  const id = sourceId(reference);
+  if (typeof reference === "string" && isInput(id)) return boxPath.length ? id : labelForInput(id);
   const node = sourceNode(id);
-  if (!node) return id;
+  if (!node) return sourceKey(reference);
+  if (node.module) return friendlyDefinition(node.module) + (reference?.port ? " · " + reference.port : "");
   if (node.box.id.startsWith("formula_")) {
     const suffix = node.box.id.slice("formula_".length);
     return suffix ? "Formula " + suffix : "Formula";
@@ -205,6 +232,7 @@ function exampleSession(item) {
     inputs: clone(item.inputs),
     positions: {},
     formulas: {},
+    boxLabels: {},
     exampleId: item.id,
     plot: item.plot ? clone(item.plot) : null,
     watches: Array.isArray(item.watches) ? clone(item.watches) : null,
@@ -220,10 +248,11 @@ function persist() {
 }
 
 function graphIssue() {
-  if (!outputReferences().length) return "Choose a block to use as the result.";
-  for (const node of session.document.nodes) {
-    const missing = Object.keys(node.box.inputs).find((name) => !own(node.wires, name));
-    if (missing) return "Connect " + sourceLabel(node.id) + " · " + missing + " to run this diagram.";
+  const document = session.document;
+  if (!outputEntries(document).some(([, reference]) => reference)) return "Choose a block to use as the result.";
+  for (const node of document.nodes) {
+    const missing = Object.keys(nodeInputs(document, node)).find((name) => !own(node.wires, name));
+    if (missing) return "Connect " + (node.module ? friendlyDefinition(node.module) : node.id) + " · " + missing + " to run this diagram.";
   }
   return null;
 }
@@ -247,6 +276,8 @@ function invalidate() {
   latestCheck = null;
   stopPlayback();
   stopRun(false);
+  if (!byId("plot-label").hidden) byId("plot-label").textContent = session.exampleId === "plane"
+    ? "Previous coordinates" : "Previous samples";
 }
 
 function commit(edit, options = {}) {
@@ -267,6 +298,7 @@ function commit(edit, options = {}) {
     updateNodeValues();
     updateResult();
     renderCarrySummary();
+    if (lens === "inspect") renderObservatory();
   }
   if (render === "plot") {
     renderPlotControls();
@@ -281,6 +313,7 @@ function travel(direction) {
   if (!from.length) return;
   to.push(clone(session));
   session = from.pop();
+  resetGraphView();
   lastGroup = null;
   wireSource = null;
   if (!allSources().includes(selected)) selected = null;
@@ -295,7 +328,9 @@ function loadExample(id) {
   if (!next) return;
   selected = null;
   wireSource = null;
+  resetGraphView();
   latestResult = null;
+  lastExact = null;
   byId("graph-viewport").scrollTo(0, 0);
   showNotice("");
   commit((data) => Object.assign(data, exampleSession(next)));
@@ -310,6 +345,7 @@ function findAvailable(base) {
 }
 
 function upgrade(data) {
+  if (data.document.schema >= 2) return;
   data.document.schema = 2;
   data.document.primitive_set = "mathloom.core.v1";
 }
@@ -340,6 +376,7 @@ function sourceAdded(id) {
 }
 
 function addSource(sort, base) {
+  if (boxPath.length) return;
   const id = findAvailable(base);
   selected = id;
   showNotice("");
@@ -347,12 +384,13 @@ function addSource(sort, base) {
     if (useV2Sort(sort)) upgrade(data);
     Object.defineProperty(data.document.inputs, id, {value: sort, enumerable: true, writable: true, configurable: true});
     data.inputs[id] = defaultValue(sort);
-    if (!data.document.output) data.document.output = id;
+    if (!outputEntries(data.document).some(([, ref]) => ref)) assignOutput(data.document, [[null, id]]);
   });
   sourceAdded(id);
 }
 
 function addPrimitive(row) {
+  if (boxPath.length) return;
   const id = findAvailable(row.id);
   const node = makeNode(id, row);
   selected = id;
@@ -360,7 +398,7 @@ function addPrimitive(row) {
   commit((data) => {
     if (row.schema === 2 || useV2Sort(row.output) || row.inputs.some(({sort}) => useV2Sort(sort))) upgrade(data);
     data.document.nodes.push(node);
-    if (!data.document.output) data.document.output = id;
+    if (!outputEntries(data.document).some(([, ref]) => ref)) assignOutput(data.document, [[null, id]]);
   });
   sourceAdded(id);
 }
@@ -371,7 +409,7 @@ function sortedNodes(nodes) {
   const sorted = [];
   const done = new Set();
   while (left.length) {
-    const ready = left.findIndex((node) => Object.values(node.wires).every((src) => !ids.has(src) || done.has(src)));
+    const ready = left.findIndex((node) => Object.values(node.wires).every((ref) => !ids.has(sourceId(ref)) || done.has(sourceId(ref))));
     if (ready < 0) return null;
     const [node] = left.splice(ready, 1);
     sorted.push(node);
@@ -381,6 +419,7 @@ function sortedNodes(nodes) {
 }
 
 function connect(target, port, converter = null) {
+  if (boxPath.length || selectionMode) return;
   if (!wireSource) {
     showNotice("Choose an output first, then select this input.");
     return;
@@ -388,7 +427,7 @@ function connect(target, port, converter = null) {
   const src = wireSource;
   const dst = sourceNode(target);
   if (!dst) return;
-  const expected = dst.box.inputs[port];
+  const expected = nodeInputs(session.document, dst)[port];
   const actual = sourceType(src);
   if (!sameType(actual, expected) && !converter) {
     const option = catalog().find((row) => row.conversion && row.inputs.length === 1 &&
@@ -419,15 +458,16 @@ function connect(target, port, converter = null) {
 }
 
 function disconnect(target, port) {
+  if (boxPath.length) return;
   showNotice("Disconnected " + sourceLabel(target) + " · " + port + ".");
   commit((data) => delete data.document.nodes.find(({id}) => id === target).wires[port]);
 }
 
 function deleteSelected() {
   const id = selected;
-  if (!id) return;
+  if (!id || boxPath.length) return;
   const label = sourceLabel(id);
-  if (wireSource === id) wireSource = null;
+  if (sourceId(wireSource) === id) wireSource = null;
   selected = null;
   commit((data) => {
     delete data.document.inputs[id];
@@ -437,18 +477,18 @@ function deleteSelected() {
     data.document.nodes = data.document.nodes.filter((node) => node.id !== id);
     for (const node of data.document.nodes) {
       for (const port of Object.keys(node.wires)) {
-        if (node.wires[port] === id) delete node.wires[port];
+        if (sourceId(node.wires[port]) === id) delete node.wires[port];
       }
     }
-    const fallback = Object.keys(data.document.inputs)[0] || data.document.nodes[0]?.id || null;
-    const out = data.document.output;
-    if (out === id) data.document.output = fallback;
-    if (out && typeof out === "object") {
-      const kept = Object.entries(out).filter(([, value]) => value !== id);
-      data.document.output = kept.length ? Object.fromEntries(kept) : fallback;
-    }
+    const firstNode = data.document.nodes[0];
+    const firstPort = nodeOutputs(data.document, firstNode)[0]?.[0];
+    const fallback = Object.keys(data.document.inputs)[0] || (firstNode?.module && firstPort
+      ? {node: firstNode.id, port: firstPort} : firstNode?.id) || null;
+    const kept = outputEntries(data.document).filter(([, ref]) => sourceId(ref) !== id);
+    assignOutput(data.document, kept.length ? kept : [[null, fallback]]);
     if (data.plot?.input === id) data.plot = null;
-    if (Array.isArray(data.watches)) data.watches = data.watches.filter((watch) => watch.source.split(".")[0] !== id);
+    if (Array.isArray(data.watches)) data.watches = data.watches.filter((watch) => watch.source.split(/[./]/)[0] !== id &&
+      watch.scope?.path?.split(/[./]/)[0] !== id);
   });
   showNotice("Removed " + label + ". Undo is available.");
 }
@@ -461,7 +501,7 @@ function moveBlock(id, direction) {
   [nodes[from], nodes[to]] = [nodes[to], nodes[from]];
   const order = new Set(Object.keys(session.document.inputs));
   for (const node of nodes) {
-    if (Object.values(node.wires).some((source) => !order.has(source))) {
+    if (Object.values(node.wires).some((source) => !order.has(sourceId(source)))) {
       showNotice("This block must stay after the blocks that supply its inputs.", "error");
       return;
     }
@@ -471,48 +511,56 @@ function moveBlock(id, direction) {
   commit((data) => { data.document.nodes = nodes; });
 }
 
-function selectSource(id) {
-  selected = id;
-  wireSource = wireSource === id ? null : id;
+function selectSource(reference) {
+  selected = sourceId(reference);
+  if (!boxPath.length && !selectionMode) wireSource = sameReference(wireSource, reference) ? null : reference;
   showNotice("");
   drawGraph();
   renderSelection();
 }
 
 function selectBlock(id) {
+  if (selectionMode && !isInput(id)) {
+    toggleGroupMember(id);
+    return;
+  }
   selected = id;
   drawGraph();
   renderSelection();
 }
 
 function layoutPositions() {
-  const depths = new Map(Object.keys(session.document.inputs).map((id) => [id, 0]));
+  const shown = graph();
+  const depths = new Map(Object.keys(shown.inputs).map((id) => [id, 0]));
   const positions = new Map();
   const mobile = matchMedia("(max-width: 620px)").matches || matchMedia("(pointer: coarse)").matches;
   const rows = new Map();
   const orderedInputs = new Set();
-  for (const node of session.document.nodes) {
-    for (const source of Object.values(node.wires)) if (isInput(source)) orderedInputs.add(source);
+  for (const node of shown.nodes) {
+    for (const source of Object.values(node.wires)) if (typeof source === "string" && isInput(source)) orderedInputs.add(source);
   }
-  for (const source of Object.keys(session.document.inputs)) orderedInputs.add(source);
+  for (const source of Object.keys(shown.inputs)) orderedInputs.add(source);
   [...orderedInputs].forEach((id, rank) => positions.set(id, [20, 18 + rank * (mobile ? 109 : 106)]));
-  for (const node of session.document.nodes) {
-    const used = Object.values(node.wires).map((src) => depths.get(src) || 0);
+  for (const node of shown.nodes) {
+    const used = Object.values(node.wires).map((src) => depths.get(sourceId(src)) || 0);
     const depth = Math.max(0, ...used) + 1;
     depths.set(node.id, depth);
     const offset = rows.get(depth) || 0;
-    const ports = Object.keys(node.box.inputs).length + 1;
+    const ports = Object.keys(nodeInputs(session.document, node)).length + nodeOutputs(session.document, node).length;
     rows.set(depth, offset + 77 + ports * (mobile ? 34 : 26));
     positions.set(node.id, [20 + depth * 192, 18 + offset + 37]);
   }
   return positions;
 }
 
-function nodeAnchor(id, port = null) {
+function nodeAnchor(reference, port = null) {
+  const id = sourceId(reference);
   const card = document.querySelector(".node-card[data-id='" + CSS.escape(id) + "']");
   if (!card) return null;
+  const socket = port !== null ? "input:" + port
+    : typeof reference === "string" ? "output" : "output:" + reference.port;
   return [...card.querySelectorAll(".port")].find((item) =>
-    item.dataset.port === (port === null ? "output" : "input:" + port))?.querySelector(".port-dot");
+    item.dataset.port === socket)?.querySelector(".port-dot");
 }
 
 function drawWires() {
@@ -524,7 +572,7 @@ function drawWires() {
     const rect = anchor.getBoundingClientRect();
     return [rect.left + rect.width / 2 - origin.left, rect.top + rect.height / 2 - origin.top];
   };
-  for (const node of session.document.nodes) {
+  for (const node of graph().nodes) {
     for (const [port, src] of Object.entries(node.wires)) {
       const a = nodeAnchor(src);
       const b = nodeAnchor(node.id, port);
@@ -541,8 +589,8 @@ function drawWires() {
         path = "M " + x1 + " " + y1 + " C " + (x1 + 42) + " " + (y1 - 54) + ", " +
           (x2 - 42) + " " + (y2 - 54) + ", " + x2 + " " + y2;
       }
-      const type = isInput(src) ? " input-wire" : "";
-      const highlight = selected === src || selected === node.id ? " selected-wire" : "";
+      const type = typeof src === "string" && isInput(src) ? " input-wire" : "";
+      const highlight = selected === sourceId(src) || selected === node.id ? " selected-wire" : "";
       wires.append(svgElement("path", {d: path, class: "wire-path" + type + highlight}));
     }
   }
@@ -561,11 +609,31 @@ function setStageSize(cards) {
   stage.style.height = height + "px";
 }
 
+function spaceCardColumns(container, positions) {
+  const columns = new Map();
+  for (const card of container.querySelectorAll(".node-card:not(.dragging)")) {
+    const id = card.dataset.id;
+    if (!boxPath.length && own(session.positions, id)) continue;
+    const [left, top] = positions.get(id);
+    if (!columns.has(left)) columns.set(left, []);
+    columns.get(left).push({card, top, height: card.offsetHeight});
+  }
+  for (const cards of columns.values()) {
+    let bottom = 0;
+    cards.sort((a, b) => a.top - b.top);
+    for (const {card, top, height} of cards) {
+      const y = Math.max(top, bottom + 9);
+      card.style.top = y + "px";
+      bottom = y + height;
+    }
+  }
+}
+
 function installDrag(handle, card, id) {
   let start = null;
   let dragged = false;
   handle.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !event.isPrimary) return;
+    if (event.button !== 0 || !event.isPrimary || boxPath.length || selectionMode) return;
     dragged = false;
     start = {x: event.clientX, y: event.clientY, left: card.offsetLeft, top: card.offsetTop};
     handle.setPointerCapture(event.pointerId);
@@ -618,25 +686,31 @@ function drawGraph() {
     const card = element("article", "", "node-card");
     card.dataset.id = id;
     card.classList.toggle("source", input);
-    card.classList.toggle("output", outputs.includes(id));
+    card.classList.toggle("module", !!node?.module);
+    card.classList.toggle("output", outputs.some((reference) => sourceId(reference) === id));
     card.classList.toggle("selected", id === selected);
-    const position = own(session.positions, id) ? session.positions[id] : defaults.get(id);
+    card.classList.toggle("grouped-selection", groupMembers.has(id));
+    const position = !boxPath.length && own(session.positions, id) ? session.positions[id] : defaults.get(id);
     card.style.left = position[0] + "px";
     card.style.top = position[1] + "px";
     const title = element("button", "", "node-title");
     title.type = "button";
     title.dataset.port = "title";
-    title.setAttribute("aria-pressed", String(id === selected));
+    title.setAttribute("aria-pressed", String(selectionMode ? groupMembers.has(id) : id === selected));
+    if (selectionMode && node) title.setAttribute("aria-label", "Select " + sourceLabel(id) + " for grouping");
     title.append(element("span", sourceLabel(id)));
-    if (outputs.includes(id)) title.append(element("span", "Result", "node-badge"));
+    if (selectionMode && node) title.append(element("span", groupMembers.has(id) ? "✓" : "□", "node-badge"));
+    else if (node?.module) title.append(element("span", "Box", "node-badge"));
+    else if (outputs.some((reference) => sameReference(reference, id))) title.append(element("span", "Result", "node-badge"));
     installDrag(title, card, id);
     card.append(title);
     const ports = element("div", "", "node-ports");
     if (node) {
-      for (const [port, sort] of Object.entries(node.box.inputs)) {
+      for (const [port, sort] of Object.entries(nodeInputs(session.document, node))) {
         const source = own(node.wires, port) ? node.wires[port] : null;
         const control = button("", () => connect(id, port), "port in-port" + (source ? " connected" : ""));
         control.dataset.port = "input:" + port;
+        control.disabled = !!boxPath.length || selectionMode;
         control.setAttribute("aria-label", sourceLabel(id) + " input " + port + ", " + displayType(sort) +
           (source ? ", connected to " + sourceLabel(source) : ", disconnected"));
         control.append(element("span", "", "port-dot"), element("span", port, "port-name"),
@@ -644,22 +718,28 @@ function drawGraph() {
         ports.append(control);
       }
     }
-    const out = button("", () => selectSource(id), "port out-port");
-    out.dataset.port = "output";
-    out.setAttribute("aria-pressed", String(wireSource === id));
-    out.setAttribute("aria-label", sourceLabel(id) + " output, " + displayType(sourceType(id)));
-    out.append(element("span", displayType(sourceType(id)), "port-sort"), element("span", "", "port-dot"));
-    ports.append(out);
+    for (const [port, sort] of input ? [[null, sourceType(id)]] : nodeOutputs(session.document, node)) {
+      const reference = port === null ? id : {node: id, port};
+      const out = button("", () => selectSource(reference), "port out-port");
+      out.dataset.port = port === null ? "output" : "output:" + port;
+      out.disabled = !!boxPath.length || selectionMode;
+      out.classList.toggle("connected", outputs.some((value) => sameReference(value, reference)));
+      out.setAttribute("aria-pressed", String(sameReference(wireSource, reference)));
+      out.setAttribute("aria-label", sourceLabel(reference) + " output, " + displayType(sort));
+      if (port !== null) out.append(element("span", port, "port-name"));
+      out.append(element("span", displayType(sort), "port-sort"), element("span", "", "port-dot"));
+      ports.append(out);
+    }
     card.append(ports, element("div", "", "node-value"));
     container.append(card);
   }
   if (!container.childElementCount) {
     container.append(element("p", "Add a value or operation from Blocks to start a diagram.", "graph-empty"));
   }
-  setStageSize(container);
-  drawWires();
-  updateNodeValues();
-  byId("wire-instruction").textContent = wireSource
+  updateNodeValues(defaults);
+  updateGroupBar();
+  byId("wire-instruction").textContent = boxPath.length ? "Inspect this box’s inputs, operations, and results."
+    : selectionMode ? "Choose the blocks you want to turn into one box." : wireSource
     ? "Sending " + sourceLabel(wireSource) + " · choose an input port. Escape cancels."
     : staticLegend;
   renderGraphText();
@@ -669,15 +749,40 @@ function drawGraph() {
   }
 }
 
-function updateNodeValues() {
+function updateNodeValues(positions = layoutPositions()) {
   const values = latestRevision === revision ? latestResult?.values : null;
   for (const card of byId("nodes").querySelectorAll(".node-card")) {
     const id = card.dataset.id;
-    const value = isInput(id) ? session.inputs[id] : (values && own(values, id) ? values[id] : null);
+    const key = [...boxPath, id].join("/");
+    const node = sourceNode(id);
     const output = card.querySelector(".node-value");
-    output.textContent = displayValue(value);
-    output.title = displayValue(value);
+    output.classList.toggle("module-values", !!node?.module);
+    const value = !boxPath.length && isInput(id) ? session.inputs[id]
+      : values && own(values, key) ? values[key] : undefined;
+    if (node?.module && values) {
+      const ports = nodeOutputs(session.document, node).filter(([port]) => own(values, key + "/@" + port));
+      if (ports.length) {
+        output.replaceChildren(...ports.map(([port]) => {
+          const row = element("div", "", "module-value-row");
+          const exact = displayValue(values[key + "/@" + port]);
+          const number = element("span", exact, "module-exact-value");
+          number.title = exact;
+          row.append(element("span", port, "module-value-port"), number);
+          return row;
+        }));
+        output.removeAttribute("title");
+        continue;
+      }
+    }
+    const latest = latestRevision === revision ? latestResult?.report?.events : [];
+    const event = value === undefined ? latest?.find((item) => item.source === key && item.index == null) : null;
+    output.textContent = displayValue(value ?? event?.value);
+    output.title = output.textContent;
   }
+  const container = byId("nodes");
+  spaceCardColumns(container, positions);
+  setStageSize(container);
+  drawWires();
 }
 
 function renderGraphText() {
@@ -686,13 +791,16 @@ function renderGraphText() {
   const list = element("ul");
   for (const id of allSources()) {
     const node = sourceNode(id);
-    let line = sourceLabel(id) + " (" + id + "), " + displayType(sourceType(id));
+    const signature = node?.module ? nodeOutputs(session.document, node).map(([port, sort]) => port + " · " + displayType(sort)).join(", ")
+      : displayType(sourceType(id));
+    let line = sourceLabel(id) + " (" + id + "), " + signature;
     if (node) {
-      const wires = Object.keys(node.box.inputs).map((port) =>
-        port + " from " + (own(node.wires, port) ? node.wires[port] : "unconnected"));
+      const wires = Object.keys(nodeInputs(session.document, node)).map((port) =>
+        port + " from " + (own(node.wires, port) ? sourceKey(node.wires[port]) : "unconnected"));
       if (wires.length) line += ". Inputs: " + wires.join(", ");
     }
-    if (outputReferences().includes(id)) line += ". Diagram result";
+    const returned = outputEntries(graph()).filter(([, reference]) => sourceId(reference) === id);
+    if (returned.length) line += ". Results: " + returned.map(([name, reference]) => name || sourceKey(reference)).join(", ");
     list.append(element("li", line));
   }
   result.append(list);
@@ -703,7 +811,7 @@ function paletteGroup(title, items) {
   group.append(element("h3", title));
   for (const item of items) {
     const choice = button("", item.action);
-    choice.setAttribute("aria-label", "Add " + item.label);
+    choice.setAttribute("aria-label", "Add " + (item.accessibleName || item.label));
     if (item.description) choice.title = item.description;
     const text = element("span", item.label);
     if (item.signature) text.append(element("span", item.signature, "catalog-meta"));
@@ -718,6 +826,17 @@ function renderPalette() {
   const shown = byId("palette");
   const match = (text) => !query || query.split(/\s+/).every((word) => text.toLowerCase().includes(word));
   shown.replaceChildren();
+  if (boxPath.length) {
+    shown.append(element("p", "Return to the workspace to add blocks.", "section-note"));
+    return;
+  }
+  const reusable = availableBoxes().filter(({label, reference}) => match(label + " " + reference.id + " box reusable version " + reference.version));
+  if (reusable.length) shown.append(paletteGroup("Reusable boxes", reusable.map(({label, reference, bundle}) => ({
+    label, symbol: "◇", signature: "Version " + reference.version,
+    accessibleName: reusable.some((entry) => entry.label === label && definitionKey(entry.reference) !== definitionKey(reference))
+      ? label + " version " + reference.version : label,
+    action: () => addBox(reference, bundle),
+  }))));
   const inputs = inputTypes.map(([sort, label, base]) => ({
     label, description: displayType(sort), symbol: base, className: "input-icon", action: () => addSource(sort, base),
   })).filter((item) => match(item.label + " " + item.description + " input value"));
@@ -754,6 +873,259 @@ function renderPalette() {
   if (!shown.childElementCount) shown.append(element("p", "No matching blocks.", "section-note"));
 }
 
+function availableBoxes() {
+  const definitions = new Map();
+  for (const {label, bundle} of [...(bootstrap.standard_boxes || []), ...boxLibrary]) {
+    definitions.set(definitionKey(bundle.root), {reference: bundle.root, label, bundle});
+  }
+  for (const {id, version, sha256} of session.document.definitions || []) {
+    const reference = {id, version, sha256};
+    const key = definitionKey(reference);
+    definitions.set(key, {reference, label: friendlyDefinition(reference), bundle: definitions.get(key)?.bundle});
+  }
+  return [...definitions.values()];
+}
+
+function resetGraphView() {
+  boxPath = [];
+  selectionMode = false;
+  groupMembers = new Set();
+  eventFilter = "";
+  nestedEventsOnly = false;
+}
+
+function updateGroupBar() {
+  byId("group-actions").hidden = !!boxPath.length;
+  byId("group-mode").setAttribute("aria-pressed", String(selectionMode));
+  byId("group-mode").textContent = selectionMode ? "Cancel selection" : "Select blocks";
+  byId("group-mode").disabled = !session.document.nodes.length || graphBusy;
+  byId("group-count").hidden = !selectionMode;
+  byId("group-count").textContent = groupMembers.size + " selected";
+  byId("group-selected").hidden = !selectionMode;
+  byId("group-selected").disabled = !groupMembers.size || graphBusy;
+}
+
+function toggleGroupMember(id) {
+  if (groupMembers.has(id)) groupMembers.delete(id);
+  else groupMembers.add(id);
+  drawGraph();
+}
+
+function graphPath(next, focusId = null) {
+  boxPath = next;
+  wireSource = null;
+  groupMembers = new Set();
+  selectionMode = false;
+  selected = focusId;
+  eventFilter = "";
+  watchEvent = 0;
+  nestedEventsOnly = !!next.length;
+  byId("graph-viewport").scrollTo(0, 0);
+  draw();
+  if (focusId) {
+    document.querySelector(".node-card[data-id='" + CSS.escape(focusId) + "'] .node-title")?.focus();
+  } else if (next.length) byId("box-path").querySelector("button")?.focus();
+}
+
+function renderBreadcrumb() {
+  const nav = byId("box-path");
+  nav.hidden = !boxPath.length;
+  nav.replaceChildren();
+  if (!boxPath.length) return;
+  nav.append(button("Workspace", () => graphPath([], boxPath[0]), "quiet-button"));
+  for (const [index, {node}] of currentView().breadcrumb.entries()) {
+    nav.append(element("span", "›"));
+    const label = friendlyDefinition(node.module) + " v" + node.module.version;
+    if (index === boxPath.length - 1) {
+      const current = element("span", label);
+      current.setAttribute("aria-current", "location");
+      nav.append(current);
+    } else nav.append(button(label, () => graphPath(boxPath.slice(0, index + 1), boxPath[index + 1]), "quiet-button"));
+  }
+}
+
+function resetScrollAndFocus(id) {
+  const card = document.querySelector(".node-card[data-id='" + CSS.escape(id) + "']");
+  card?.querySelector(".node-title")?.focus({preventScroll: true});
+  card?.scrollIntoView({block: "nearest", inline: "nearest"});
+}
+
+function transformationNotice(message, mapping) {
+  const entries = mapping?.paths || [];
+  let paths = null;
+  if (entries.length || mapping?.removed?.length || mapping?.introduced?.length) {
+    paths = element("details");
+    paths.append(element("summary", "View mapped operation paths"));
+    const list = element("ul");
+    for (const {from, to} of entries) list.append(element("li", from + " → " + to));
+    for (const source of mapping.removed || []) list.append(element("li", source + " · removed scope"));
+    for (const source of mapping.introduced || []) list.append(element("li", source + " · new scope"));
+    paths.append(list);
+  }
+  showNotice(message, "info", paths);
+}
+
+async function transformGraph(route, payload, after, failure = null) {
+  if (graphBusy || boxPath.length) return;
+  graphBusy = true;
+  updateGroupBar();
+  const start = revision;
+  try {
+    const request = {document: session.document, ...payload};
+    if (session.watches !== null) request.watches = session.watches;
+    const response = await api(route, request);
+    if (start !== revision) {
+      showNotice("The diagram changed. Repeat this action on the current diagram.", "error");
+      return;
+    }
+    after(response);
+  } catch (error) {
+    if (failure) failure.textContent = error.message;
+    else showNotice(error.message, "error");
+  } finally {
+    graphBusy = false;
+    updateGroupBar();
+  }
+}
+
+function openGroupDialog() {
+  const dialog = element("dialog", "", "formula-dialog");
+  dialog.id = "group-dialog";
+  dialog.setAttribute("aria-labelledby", "group-title");
+  const title = element("h2", "Group into a box");
+  title.id = "group-title";
+  const form = element("form");
+  const label = element("label", "Box name");
+  label.htmlFor = "group-name";
+  const name = element("input");
+  name.id = label.htmlFor;
+  name.placeholder = "Scale and shift";
+  name.required = true;
+  name.maxLength = 80;
+  const error = element("p", "", "group-error");
+  error.setAttribute("role", "status");
+  const actions = element("div", "", "selection-actions");
+  const submit = element("button", "Create box", "run-button");
+  submit.type = "submit";
+  actions.append(button("Cancel", () => dialog.close()), submit);
+  form.append(label, name, error, actions);
+  dialog.append(title, form);
+  document.body.append(dialog);
+  dialog.addEventListener("close", () => dialog.remove());
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    error.textContent = "";
+    const nodes = session.document.nodes.map(({id}) => id).filter((id) => groupMembers.has(id));
+    await transformGraph("group", {nodes, name: name.value.trim()}, (response) => {
+      const instance = response.document.nodes.find(({id}) => id === response.instance);
+      selected = instance.id;
+      resetGraphView();
+      commit((data) => {
+        data.document = response.document;
+        if (response.watches) data.watches = response.watches;
+        data.boxLabels = Object.fromEntries([...Object.entries(data.boxLabels), [definitionKey(instance.module), name.value.trim()]]);
+        for (const id of nodes) delete data.positions[id];
+      });
+      transformationNotice("Grouped " + nodes.length + " blocks into " + name.value.trim() + ".", response.mapping);
+      dialog.close();
+      resetScrollAndFocus(selected);
+    }, error);
+    submit.disabled = false;
+  });
+  dialog.showModal();
+  name.focus();
+}
+
+function unpackBox(node) {
+  transformGraph("ungroup", {instance: node.id}, (response) => {
+    selected = null;
+    wireSource = null;
+    commit((data) => {
+      data.document = response.document;
+      if (response.watches) data.watches = response.watches;
+      delete data.positions[node.id];
+    });
+    transformationNotice("Ungrouped " + friendlyDefinition(node.module) + ".", response.mapping);
+  });
+}
+
+function rememberBox(bundle, label) {
+  const key = definitionKey(bundle.root);
+  boxLibrary = boxLibrary.filter((entry) => definitionKey(entry.bundle.root) !== key);
+  boxLibrary.push({bundle, label});
+  try {
+    localStorage.setItem(libraryKey, JSON.stringify(boxLibrary));
+  } catch {
+    showNotice("This browser could not keep the box after reload. Export a copy to keep it.", "error");
+    renderPalette();
+    return false;
+  }
+  renderPalette();
+  return true;
+}
+
+async function exportBox(reference, keep = false) {
+  try {
+    const {bundle} = await api("box-export", {document: session.document, definition: reference});
+    const label = friendlyDefinition(reference);
+    if (keep) {
+      if (rememberBox(bundle, label)) showNotice(label + " is available in your local box library.");
+    } else {
+      downloadJSON(bundle, reference.id + "-v" + reference.version + ".mathloom-box.json");
+      showNotice("Exported " + label + " and its dependencies.");
+    }
+  } catch (error) {
+    showNotice(error.message, "error");
+  }
+}
+
+async function importBoxFile(file) {
+  if (!file) return;
+  const start = revision;
+  try {
+    if (file.size > bootstrap.limits.body_bytes) throw new Error("This box file exceeds the workbench size limit.");
+    const text = await file.text();
+    const result = await api("box-import", {document: session.document, text});
+    if (start !== revision) throw new Error("The diagram changed. Open the box file again to import it here.");
+    commit((data) => { data.document = result.document; });
+    const label = friendlyDefinition(result.definition);
+    if (rememberBox(JSON.parse(text), label)) showNotice("Imported " + label + ". Choose it from Reusable boxes to use it.");
+  } catch (error) {
+    showNotice(error.message, "error");
+  } finally {
+    byId("open-box-file").value = "";
+  }
+}
+
+async function addBox(reference, bundle) {
+  if (boxPath.length) return;
+  const start = revision;
+  try {
+    let document = session.document;
+    if (!definitionFor(document, reference)) {
+      if (!bundle) throw new Error("The box definition is unavailable.");
+      const response = await api("box-import", {document, text: JSON.stringify(bundle)});
+      if (start !== revision) throw new Error("The diagram changed. Choose the box again to add it here.");
+      document = response.document;
+    }
+    const definition = definitionFor(document, reference);
+    const id = findAvailable(reference.id);
+    selected = id;
+    wireSource = null;
+    commit((data) => {
+      data.document = {...document, nodes: [...document.nodes, {id, module: reference, wires: {}}]};
+      if (!outputEntries(data.document).some(([, ref]) => ref)) {
+        assignOutput(data.document, [[null, {node: id, port: Object.keys(definition.outputs)[0]}]]);
+      }
+    });
+    showNotice("Added " + friendlyDefinition(reference) + ". Connect its input ports to bind this instance.");
+    sourceAdded(id);
+  } catch (error) {
+    showNotice(error.message, "error");
+  }
+}
+
 function formulaDialog() {
   const dialog = element("dialog", "", "formula-dialog");
   dialog.id = "formula-dialog";
@@ -786,6 +1158,7 @@ function formulaDialog() {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const editing = dialog.hasAttribute("data-node-id") ? sourceNode(dialog.dataset.nodeId) : null;
+    const revisionTarget = editing && boxPath.length === 1 ? currentView().breadcrumb[0] : null;
     const expression = formula.value;
     const names = ports.value.split(",").map((name) => name.trim()).filter(Boolean);
     if (new Set(names).size !== names.length) {
@@ -794,12 +1167,27 @@ function formulaDialog() {
     }
     const inputs = Object.fromEntries(names.map((name) => [name,
       editing && own(editing.box.inputs, name) ? editing.box.inputs[name] : "Q"]));
+    if (revisionTarget && (names.length !== Object.keys(editing.box.inputs).length ||
+        names.some((name) => !own(editing.box.inputs, name)))) {
+      error.textContent = "Keep the same input names when publishing a new version of this box.";
+      return;
+    }
     const ticket = dialog.dataset.ticket;
     submit.disabled = true;
     error.textContent = "";
     try {
       const response = await api("formula", {formula: expression, inputs});
       if (!dialog.open || dialog.dataset.ticket !== ticket) return;
+      if (revisionTarget) {
+        if (!sameType(response.term.sort, editing.box.term.sort)) {
+          error.textContent = "Keep this operation’s output type when publishing a new box version.";
+          return;
+        }
+        await reviseFormula(revisionTarget, editing, response.term);
+        dialog.close();
+        resetScrollAndFocus(editing.id);
+        return;
+      }
       const id = editing?.id || findAvailable("formula");
       let disconnects = 0;
       selected = id;
@@ -816,7 +1204,7 @@ function formulaDialog() {
           data.document.nodes[index] = {id, box, wires: Object.fromEntries(retained)};
           for (const node of data.document.nodes) {
             for (const [port, source] of Object.entries(node.wires)) {
-              if (source === id && !sameType(response.term.sort, node.box.inputs[port])) {
+              if (sourceId(source) === id && !sameType(response.term.sort, nodeInputs(data.document, node)[port])) {
                 delete node.wires[port];
                 disconnects += 1;
               }
@@ -825,7 +1213,7 @@ function formulaDialog() {
         } else {
           data.document.nodes.push({id, box, wires: {}});
         }
-        if (!data.document.output) data.document.output = id;
+        if (!outputEntries(data.document).some(([, ref]) => ref)) assignOutput(data.document, [[null, id]]);
       });
       showNotice(editing ? (disconnects ? "Updated formula and disconnected " + disconnects + " changed ports." : "Formula updated.")
         : names.length ? "Connect each formula input to a rational value." : "Formula added.");
@@ -855,19 +1243,39 @@ function formulaSource(term) {
 let formulaTicket = 0;
 
 function openFormula(node = null) {
+  if (boxPath.length > 1 || (boxPath.length && !node)) return;
   const dialog = byId("formula-dialog") || formulaDialog();
   dialog.dataset.ticket = String(++formulaTicket);
   if (node) dialog.dataset.nodeId = node.id;
   else delete dialog.dataset.nodeId;
-  byId("formula-title").textContent = node ? "Edit formula" : "Add a formula";
-  byId("formula-submit").textContent = node ? "Apply formula" : "Add formula";
+  byId("formula-title").textContent = node ? (boxPath.length ? "Revise box operation" : "Edit formula") : "Add a formula";
+  byId("formula-submit").textContent = node ? (boxPath.length ? "Publish new version" : "Apply formula") : "Add formula";
   byId("formula-submit").disabled = false;
   byId("formula-error").textContent = "";
   byId("formula-expression").value = node
     ? (own(session.formulas, node.id) ? session.formulas[node.id] : formulaSource(node.box.term)) : "";
   byId("formula-inputs").value = node ? Object.keys(node.box.inputs).join(", ") : "";
+  byId("formula-inputs").readOnly = !!boxPath.length;
   dialog.showModal();
   byId("formula-expression").focus();
+}
+
+async function reviseFormula(target, edited, term) {
+  const start = revision;
+  const {inputs, nodes, outputs} = target.definition;
+  const updated = nodes.map((node) => node.id === edited.id ? {...node, box: {...node.box, term}} : node);
+  const payload = {document: session.document, instance: target.node.id, body: {inputs, nodes: updated, outputs}};
+  if (session.watches !== null) payload.watches = session.watches;
+  const response = await api("box-revise", payload);
+  if (start !== revision) throw new Error("The diagram changed. Open this operation again before publishing a version.");
+  const label = friendlyDefinition(target.node.module);
+  const next = response.document.nodes.find(({id}) => id === response.instance);
+  commit((data) => {
+    data.document = response.document;
+    if (response.watches) data.watches = response.watches;
+    data.boxLabels = Object.fromEntries([...Object.entries(data.boxLabels), [definitionKey(next.module), label]]);
+  });
+  transformationNotice("Published " + label + " version " + next.module.version + " and rebound this instance.", response.mapping);
 }
 
 function typedTerm(term, depth = 0) {
@@ -880,6 +1288,21 @@ function typedTerm(term, depth = 0) {
   return term.kind;
 }
 
+function renderBoxInterface(panel, node) {
+  const definition = definitionFor(session.document, node.module);
+  if (!definition) return;
+  panel.append(element("p", "Definition " + definition.id + " · version " + definition.version));
+  const signature = element("ul", "", "box-interface");
+  for (const [name, sort] of Object.entries(definition.inputs)) {
+    const line = "Input " + name + " · " + displayType(sort);
+    signature.append(element("li", line + (own(node.wires, name) ? " ← " + sourceKey(node.wires[name]) : " · unbound")));
+  }
+  for (const [name, output] of Object.entries(definition.outputs)) {
+    signature.append(element("li", "Output " + name + " · " + displayType(output.sort)));
+  }
+  panel.append(signature);
+}
+
 function renderSelection() {
   const panel = byId("selection");
   panel.replaceChildren();
@@ -888,18 +1311,46 @@ function renderSelection() {
   const id = selected;
   const node = sourceNode(id);
   panel.append(element("h2", sourceLabel(id)));
-  panel.append(element("p", id + " · " + displayType(sourceType(id))));
+  if (node?.module) {
+    panel.append(element("p", "Instance " + id));
+    renderBoxInterface(panel, node);
+  } else panel.append(element("p", id + " · " + displayType(sourceType(id))));
   const actions = element("div", "", "selection-actions");
-  if (typeof session.document.output !== "string" || session.document.output !== id) {
-    actions.append(button(typeof session.document.output === "object" && session.document.output
-      ? "Use as only result" : "Use as result", () => {
+  if (node?.module) actions.append(button("Enter box", () => graphPath([...boxPath, node.id])));
+  if (boxPath.length) {
+    if (node?.box && boxPath.length === 1) actions.append(button("Revise operation", () => openFormula(node)));
+    panel.append(actions);
+    if (node?.box) {
+      const details = element("details", "", "contract-row");
+      details.append(element("summary", "Inside this block"), element("pre", typedTerm(node.box.term)));
+      panel.append(details);
+    }
+    if (lens === "inspect") renderContracts();
+    return;
+  }
+  const options = node ? nodeOutputs(session.document, node) : [[null, sourceType(id)]];
+  for (const [port] of options) {
+    const reference = port === null ? id : {node: id, port};
+    if (sameReference(singleOutput(session.document), reference)) continue;
+    const action = options.length > 1 ? "Use " + port + " as result"
+      : outputEntries(session.document).some(([name]) => name !== null) ? "Use as only result" : "Use as result";
+    actions.append(button(action, () => {
       showNotice("");
-      commit((data) => { data.document.output = id; });
+      commit((data) => assignOutput(data.document, [[null, reference]]));
+    }));
+  }
+  if (node?.module && options.length > 1) {
+    actions.append(button("Use all box outputs as results", () => {
+      commit((data) => assignOutput(data.document, options.map(([port]) => [port, {node: id, port}])));
     }));
   }
   actions.append(button("Remove block", deleteSelected));
   if (node) {
-    if (node.box.id.startsWith("formula_")) actions.append(button("Edit formula", () => openFormula(node)));
+    if (node.box?.id.startsWith("formula_")) actions.append(button("Edit formula", () => openFormula(node)));
+    if (node.module) {
+      actions.append(button("Ungroup box", () => unpackBox(node)), button("Keep in library", () => exportBox(node.module, true)),
+        button("Export box", () => exportBox(node.module)));
+    }
     const earlier = button("Move earlier", () => moveBlock(id, -1));
     const later = button("Move later", () => moveBlock(id, 1));
     const index = session.document.nodes.indexOf(node);
@@ -915,7 +1366,7 @@ function renderSelection() {
     }
     panel.append(wires);
   }
-  if (node) {
+  if (node?.box) {
     const details = element("details", "", "contract-row");
     details.append(element("summary", "Inside this block"), element("pre", typedTerm(node.box.term)));
     panel.append(details);
@@ -960,11 +1411,80 @@ function setInputValue(name, value, origin, group = null) {
     if (quick !== origin && Number.isFinite(plotNumber(value))) quick.value = plotNumber(value);
     byId("plot-quick-value").textContent = displayValue(value);
   }
+  if (name === "matrix") syncMatrixCells(value, origin);
+}
+
+const matrixType = {product: [{product: ["Q", "Q"]}, {product: ["Q", "Q"]}]};
+
+function matrixCellValues(value) {
+  try {
+    const rows = typeof value === "string" ? parseExactJSON(value) : value;
+    return Array.isArray(rows) && rows.length === 2 && rows.every((row) => Array.isArray(row) && row.length === 2)
+      ? rows : null;
+  } catch {
+    return null;
+  }
+}
+
+function syncMatrixCells(value, origin) {
+  const rows = matrixCellValues(value);
+  if (!rows) return;
+  for (const [i, row] of rows.entries()) {
+    for (const [j, entry] of row.entries()) {
+      const field = byId("matrix-cell-" + i + "-" + j);
+      if (field && field !== origin) field.value = displayValue(entry);
+    }
+  }
+}
+
+function renderMatrixCells(editor) {
+  const grid = element("div", "", "matrix-cells");
+  grid.setAttribute("role", "group");
+  grid.setAttribute("aria-label", "Two by two matrix in the x-y basis");
+  const rows = matrixCellValues(session.inputs.matrix) || [["", ""], ["", ""]];
+  for (const [i, row] of rows.entries()) {
+    for (const [j, entry] of row.entries()) {
+      const field = element("input");
+      field.id = "matrix-cell-" + i + "-" + j;
+      field.type = "text";
+      field.autocomplete = "off";
+      field.value = displayValue(entry);
+      field.setAttribute("aria-label", "Matrix row " + (i + 1) + " column " + (j + 1));
+      field.addEventListener("input", () => {
+        const next = [0, 1].map((r) => [0, 1].map((c) => byId("matrix-cell-" + r + "-" + c).value));
+        setInputValue("matrix", next, field, field.id);
+      });
+      field.addEventListener("change", () => { lastGroup = null; });
+      grid.append(field);
+    }
+  }
+  const details = element("details", "", "matrix-json");
+  details.append(element("summary", "Edit matrix as JSON"), editor);
+  const content = element("div");
+  content.append(grid, details);
+  return content;
 }
 
 function renderInputs() {
   const area = byId("input-controls");
   area.replaceChildren();
+  byId("inputs-title").textContent = boxPath.length ? "Box inputs" : "Inputs";
+  byId("reset-inputs").hidden = !!boxPath.length;
+  if (boxPath.length) {
+    const {definition, node} = currentView().breadcrumb.at(-1);
+    const values = latestRevision === revision ? latestResult?.values || {} : {};
+    for (const [name, sort] of Object.entries(definition.inputs)) {
+      const key = [...boxPath, name].join("/");
+      const value = own(values, key) ? values[key] : undefined;
+      const input = element("div", "", "control");
+      input.append(element("h3", name), element("p", displayType(sort) + " · " + displayValue(value)));
+      if (own(node.wires, name)) input.append(element("p", "Bound to " + sourceKey(node.wires[name])));
+      area.append(input);
+    }
+    if (!area.childElementCount) area.append(element("p", "This box has no external inputs."));
+    area.append(button("Return to bindings", () => graphPath(boxPath.slice(0, -1), node.id)));
+    return;
+  }
   for (const [name, sort] of Object.entries(session.document.inputs)) {
     const control = element("div", "", "control");
     const row = element("div", "", "control-top");
@@ -982,7 +1502,9 @@ function renderInputs() {
     } else {
       editor.value = exactText(session.inputs[name]);
     }
-    if (isStructured(sort)) control.append(row, editor);
+    if (session.exampleId === "plane" && name === "matrix" && sameType(sort, matrixType)) {
+      control.append(row, renderMatrixCells(editor));
+    } else if (isStructured(sort)) control.append(row, editor);
     else {
       if (sort !== "Bool") editor.type = "text";
       row.append(editor);
@@ -1015,7 +1537,7 @@ function renderInputs() {
     area.append(control);
   }
   if (!area.childElementCount) area.append(element("p", "This diagram has no external inputs."));
-  if (session.exampleId === "collatz" && isInput("a") && isInput("k")) {
+  if (["collatz", "carry_box"].includes(session.exampleId) && isInput("a") && isInput("k")) {
     const carrySummary = element("div", "", "control-note");
     carrySummary.id = "carry-summary";
     area.append(carrySummary);
@@ -1057,13 +1579,16 @@ function updateResult() {
   const caption = byId("result-caption");
   const issue = graphIssue();
   const fresh = latestRevision === revision;
-  const showing = latestResult?.output != null;
+  const exact = fresh && latestResult?.status === "completed" && !pending;
+  const value = exact ? latestResult.output : lastExact?.output;
+  const showing = value != null;
   status.dataset.kind = "pending";
-  output.textContent = showing ? displayValue(latestResult.output) : "—";
-  output.dataset.stale = String(showing && (!fresh || !!pending));
+  output.textContent = showing ? displayValue(value) : "—";
+  output.dataset.stale = String(showing && !exact);
+  byId("result-title").textContent = boxPath.length ? "Workspace result" : "Result";
   if (issue) {
     status.textContent = "Diagram draft";
-    caption.textContent = issue;
+    caption.textContent = issue + (showing ? " Showing previous exact result." : "");
   } else if (pending) {
     status.textContent = pending.cancelling ? "Cancelling…" : "Running…";
     caption.textContent = showing ? "Previous exact result" : "Computing with the local kernel.";
@@ -1073,12 +1598,13 @@ function updateResult() {
   } else if (latestResult?.status === "completed") {
     status.textContent = statusNames.completed;
     status.dataset.kind = "success";
-    const names = outputReferences();
-    caption.textContent = names.length === 1 ? displayType(sourceType(names[0])) + " · " + names[0] : "Named exact results";
+    const single = singleOutput(session.document);
+    caption.textContent = single ? displayType(workspaceType(single)) + " · " + sourceKey(single) : "Named exact results";
   } else if (latestResult) {
     status.textContent = statusNames[latestResult.status] || latestResult.status || "Run failed";
     status.dataset.kind = "error";
-    caption.textContent = latestResult.report?.error || latestResult.error || "";
+    const reason = latestResult.report?.error || latestResult.error || "";
+    caption.textContent = [reason, showing ? "Showing previous exact result." : ""].filter(Boolean).join(" ");
   }
   byId("run").disabled = !!pending || !!issue;
   byId("cancel").hidden = !pending;
@@ -1113,8 +1639,9 @@ function scheduleRun() {
 }
 
 function requestedPlot() {
-  if (!session.plot || sourceType(session.plot.input) !== "Q" || !isInput(session.plot.input)) return null;
-  if (typeof session.document.output !== "string" || !scalarTypes.has(sourceType(session.document.output))) return null;
+  if (!session.plot || !own(session.document.inputs, session.plot.input) || workspaceType(session.plot.input) !== "Q") return null;
+  const output = singleOutput(session.document);
+  if (!output || !scalarTypes.has(workspaceType(output))) return null;
   return session.plot;
 }
 
@@ -1123,29 +1650,50 @@ async function runGraph() {
   if (pending || graphIssue()) return;
   const controller = new AbortController();
   const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (part) => part.toString(16).padStart(2, "0")).join("");
-  const current = {id, controller, revision, cancelling: false};
+  const current = {id, controller, revision, cancelling: false, events: [], closures: [], liveScheduled: false, dropped: 0};
   pending = current;
   updateResult();
+  if (lens === "inspect") renderObservatory();
   try {
     const payload = {document: session.document, inputs: requestInputs(), run_id: id};
     const plot = requestedPlot();
     if (plot) payload.plot = plot;
     if (session.watches !== null) payload.watches = session.watches;
-    const response = await api("run", payload, controller.signal);
+    const response = await runStream(payload, controller.signal, (events, closures, dropped) => {
+      if (pending !== current || current.revision !== revision) return;
+      const room = (bootstrap.limits?.events || 512) - current.events.length;
+      if (room > 0) current.events.push(...events.slice(0, room));
+      current.closures.push(...closures.slice(0, Math.max(0, (bootstrap.limits?.events || 512) - current.closures.length)));
+      current.dropped = Math.max(current.dropped, dropped);
+      if (!current.liveScheduled) {
+        current.liveScheduled = true;
+        requestAnimationFrame(() => {
+          current.liveScheduled = false;
+          if (pending === current && current.revision === revision && lens === "inspect") renderObservatory();
+        });
+      }
+    });
     if (pending !== current) return;
     latestResult = response;
     latestRevision = current.revision;
+    if (response.status === "completed") lastExact = response;
     traceIndex = 0;
     watchEvent = 0;
   } catch (error) {
     if (pending !== current) return;
-    latestResult = {status: "invalid", output: null, error: error.message};
+    const status = ["cancelled", "budget_exceeded", "backend_error"].includes(error.code) ? error.code
+      : current.events.length ? "aborted" : "invalid";
+    latestResult = {status, output: null, error: error.message};
+    if (current.events.length) latestResult.report = {
+      events: current.events, closures: current.closures, findings: [], error: error.message, interrupted_stream: true,
+    };
     latestRevision = current.revision;
   } finally {
     if (pending === current) {
       pending = null;
       updateResult();
       updateNodeValues();
+      if (boxPath.length) renderInputs();
       renderPlot();
       renderObservatory();
       if (lens === "inspect") checkGraph();
@@ -1155,8 +1703,26 @@ async function runGraph() {
 
 function traceValue() {
   if (!latestResult) return null;
-  return [latestResult.output, ...Object.values(latestResult.values || {})].find((item) =>
+  const complete = [latestResult.output, ...Object.values(latestResult.values || {})].find((item) =>
     item && Array.isArray(item.states) && Array.isArray(item.carries));
+  if (complete || latestResult.status === "completed") return complete;
+  const events = latestResult.report?.events || [];
+  const starts = events.filter((event) => event.origin === "execution" && event.index === 0 && event.source.endsWith(".state"));
+  const prefix = boxPath.length ? boxPath.join("/") + "/" : "";
+  const source = starts.find((event) => event.source.startsWith(prefix))?.source;
+  if (!source) return null;
+  const stateEvents = events.filter((event) => event.origin === "execution" && event.source === source);
+  const exponentSource = source.slice(0, -".state".length) + ".carry";
+  const exponents = new Map(events.filter((event) => event.origin === "execution" && event.source === exponentSource)
+    .map((event) => [event.index, event.value]));
+  const states = [];
+  const carries = [];
+  for (const event of stateEvents) {
+    if (event.index !== states.length || (event.index > 0 && !exponents.has(event.index))) break;
+    states.push(event.value);
+    if (event.index > 0) carries.push(exponents.get(event.index));
+  }
+  return {states, carries, observedPrefix: true};
 }
 
 function renderPlotControls() {
@@ -1165,8 +1731,8 @@ function renderPlotControls() {
   const rationalInputs = Object.keys(session.document.inputs).filter((name) => {
     return session.document.inputs[name] === "Q";
   });
-  if (!rationalInputs.length || typeof session.document.output !== "string" ||
-      !scalarTypes.has(sourceType(session.document.output))) return;
+  const output = singleOutput(session.document);
+  if (!rationalInputs.length || !output || !scalarTypes.has(workspaceType(output))) return;
   const inputLabel = element("label", "Vary");
   inputLabel.htmlFor = "plot-input";
   const input = element("select");
@@ -1211,11 +1777,11 @@ function renderPlotControls() {
 function renderPlotQuickControl() {
   const area = byId("plot-quick");
   area.replaceChildren();
-  const alternate = {line: "m", parabola: "a", collatz: "k"};
+  const alternate = {line: "m", parabola: "a", collatz: "k", carry_box: "k", plane: "x"};
   const preferred = own(alternate, session.exampleId) ? alternate[session.exampleId] : null;
-  const name = preferred && isInput(preferred) ? preferred : requestedPlot()?.input;
+  const name = preferred && own(session.document.inputs, preferred) ? preferred : requestedPlot()?.input;
   if (!name) return;
-  const config = rangeConfig(name, sourceType(name));
+  const config = rangeConfig(name, workspaceType(name));
   if (!config) return;
   const row = element("div", "", "plot-quick-top");
   const label = element("label", labelForInput(name));
@@ -1250,7 +1816,7 @@ function selectPlotPoint(point, isTrace) {
     return;
   }
   const name = latestResult?.plot?.input;
-  if (!name || !isInput(name)) return;
+  if (!name || !own(session.document.inputs, name)) return;
   setInputValue(name, point.x, null);
 }
 
@@ -1408,10 +1974,90 @@ function drawTraceControls(trace) {
   return controls;
 }
 
+function planeCoordinates() {
+  if (session.exampleId !== "plane" || workspaceType("x") !== "Q" || workspaceType("y") !== "Q") return null;
+  const outputs = outputEntries(session.document);
+  if (outputs.length !== 2 || !["x", "y"].every((axis) => outputs.some(([name, reference]) =>
+    name === axis && workspaceType(reference) === "Q"))) return null;
+  const fresh = latestRevision === revision && !pending && latestResult?.status === "completed";
+  const result = fresh ? latestResult : lastExact;
+  const input = result?.values;
+  const output = result?.output;
+  return {
+    fresh, points: input && output && own(input, "x") && own(input, "y") && own(output, "x") && own(output, "y")
+      ? [{label: "Input point", x: input.x, y: input.y}, {label: "Transformed point", x: output.x, y: output.y}] : [],
+  };
+}
+
+function drawPlane(points) {
+  const coords = points.map(({x, y}) => [plotNumber(x), plotNumber(y)]);
+  if (coords.some((point) => !point.every(Number.isFinite))) return null;
+  const bound = Math.max(3, ...coords.flat().map(Math.abs));
+  const chart = svgElement("svg", {viewBox: "0 0 380 236", role: "img",
+    "aria-label": "Input and transformed point in the x-y plane"});
+  const centerX = 190;
+  const centerY = 111;
+  const step = 28;
+  const radius = step * 3;
+  for (let i = -3; i <= 3; i += 1) {
+    const dx = centerX + i * step;
+    const dy = centerY - i * step;
+    const style = i === 0 ? "plot-axis" : "grid-line";
+    chart.append(svgElement("line", {x1: dx, x2: dx, y1: centerY - radius, y2: centerY + radius, class: style}),
+      svgElement("line", {x1: centerX - radius, x2: centerX + radius, y1: dy, y2: dy, class: style}));
+  }
+  chart.append(svgElement("text", {x: centerX + radius + 13, y: centerY + 4, class: "plot-label"}, "x"),
+    svgElement("text", {x: centerX + 7, y: centerY - radius - 10, class: "plot-label"}, "y"),
+    svgElement("text", {x: centerX - radius, y: centerY + radius + 20, "text-anchor": "middle", class: "plot-label"}, tickLabel(-bound)),
+    svgElement("text", {x: centerX + radius, y: centerY + radius + 20, "text-anchor": "middle", class: "plot-label"}, tickLabel(bound)));
+  for (const [i, [u, v]] of coords.entries()) {
+    const x = centerX + (u / bound) * radius;
+    const y = centerY - (v / bound) * radius;
+    const style = i === 0 ? "plane-input" : "plane-result";
+    chart.append(svgElement("line", {x1: centerX, x2: x, y1: centerY, y2: y, class: style + " plane-ray"}));
+    chart.append(i === 0 ? svgElement("circle", {cx: x, cy: y, r: 5, class: style + " plane-mark"})
+      : svgElement("path", {d: "M " + x + " " + (y - 6) + " L " + (x + 6) + " " + y +
+        " L " + x + " " + (y + 6) + " L " + (x - 6) + " " + y + " Z", class: style + " plane-mark"}));
+  }
+  return chart;
+}
+
+function renderPlane(plane) {
+  const area = byId("plot-area");
+  const label = byId("plot-label");
+  const table = byId("plot-table");
+  byId("plot-title").textContent = "Point transformation";
+  byId("plot-description").textContent = "Coordinates are exact. The drawing uses approximate screen positions with equal x and y scales.";
+  label.hidden = !plane.points.length;
+  label.textContent = plane.fresh ? "Exact coordinates" : "Previous coordinates";
+  byId("plot-table-content").replaceChildren();
+  table.hidden = true;
+  if (!plane.points.length) {
+    area.append(element("p", "Coordinates appear after a run.", "plot-empty"));
+    return;
+  }
+  const chart = drawPlane(plane.points);
+  if (chart) area.append(chart);
+  const values = element("ul", "", "plane-values");
+  plane.points.forEach(({label: name, x, y}, index) => {
+    const row = element("li");
+    const mark = element("span", index === 0 ? "●" : "◆", index === 0 ? "plane-text-input" : "plane-text-result");
+    mark.setAttribute("aria-hidden", "true");
+    row.append(mark, element("span", name), element("code", "(" + x + ", " + y + ")"));
+    values.append(row);
+  });
+  area.append(values);
+}
+
 function renderPlot() {
   const area = byId("plot-area");
   const focusId = area.contains(document.activeElement) ? document.activeElement.id : null;
   area.replaceChildren();
+  const plane = planeCoordinates();
+  if (plane) {
+    renderPlane(plane);
+    return;
+  }
   const label = byId("plot-label");
   const description = byId("plot-description");
   const table = byId("plot-table");
@@ -1421,11 +2067,12 @@ function renderPlot() {
   const showTrace = !!trace && !sampled?.points?.length;
   const points = showTrace ? trace.states.map((y, x) => ({x, y})) : sampled?.points;
   byId("plot-title").textContent = showTrace ? "Trajectory" : "Plot";
-  description.textContent = showTrace ? "State after each step. Scrub to see the carry that lands there."
+  description.textContent = showTrace ? (trace.observedPrefix ? "Recorded states and carries before the run stopped."
+    : "State after each step. Scrub to see the carry that lands there.")
     : sampled && requestedPlot() ? "Vary " + sampled.input + " with the other inputs held at their exact values."
       : "Sample how the result changes across a range.";
   label.hidden = !points?.length;
-  label.textContent = fresh ? "Exact samples" : "Previous samples";
+  label.textContent = fresh ? (trace?.observedPrefix && showTrace ? "Observed prefix" : "Exact samples") : "Previous samples";
   table.hidden = !points?.length;
   if (!points?.length || (!showTrace && !requestedPlot())) {
     label.hidden = true;
@@ -1501,7 +2148,14 @@ function renderContracts() {
   const area = byId("contracts");
   area.replaceChildren();
   const node = selected && sourceNode(selected);
-  if (node) {
+  if (node?.module) {
+    const details = element("div", "", "contract-row");
+    details.append(element("h3", sourceLabel(node.id)));
+    renderBoxInterface(details, node);
+    details.append(element("p", "Definition identifier"), element("pre", node.module.sha256),
+      button("Enter box", () => graphPath([...boxPath, node.id])));
+    area.append(details);
+  } else if (node) {
     const details = element("div", "", "contract-row");
     const metadata = primitiveFor(node);
     const term = element("details");
@@ -1530,6 +2184,16 @@ function renderContracts() {
   }
   if (latestRevision === revision && latestResult?.plot?.analysis) {
     renderAnalysis(area, latestResult.plot.analysis, "Plot slice");
+  }
+  if (latestCheck.effect_sites?.length) {
+    const effects = element("details", "", "contract-row");
+    const items = element("ul");
+    for (const site of latestCheck.effect_sites) {
+      const metadata = [site.domain !== "total" ? site.domain : null, ...(site.effects || [])].filter(Boolean);
+      items.append(element("li", site.source + " · " + site.primitive + (metadata.length ? " · " + metadata.join(", ") : "")));
+    }
+    effects.append(element("summary", "Domain and effect sites"), items);
+    area.append(effects);
   }
   const documentInfo = element("details", "", "contract-row");
   documentInfo.append(element("summary", "Semantic document v" + session.document.schema),
@@ -1587,6 +2251,7 @@ function renderFinding(finding) {
   const fields = element("dl");
   appendField(fields, "Subject", finding.source);
   appendField(fields, "Scope", finding.quantifier + " · " + finding.scope);
+  if (finding.scope_selector) appendField(fields, "Closes at", scopeLabel(finding.scope_selector));
   appendField(fields, "Frame", finding.frame + " · " + finding.frame_kind);
   if (provenance?.transport) appendField(fields, "Transport", provenance.transport);
   if (provenance?.version) appendField(fields, "Version", provenance.version);
@@ -1598,9 +2263,38 @@ function renderFinding(finding) {
   return box;
 }
 
-function renderTimeline(report) {
+function scopeLabel(scope) {
+  return scope.kind === "run" ? "Whole run" : (scope.kind === "module" ? "Box " : "Source ") + scope.path;
+}
+
+function scopeSpec(scope) {
+  return !scope || scope.kind === "run" ? {kind: "run"} : {kind: scope.kind, path: scope.path};
+}
+
+function renderTimeline(report, live = false) {
   const timeline = element("div", "", "event-detail");
   timeline.append(element("h3", "Event timeline"));
+  const prefix = boxPath.length ? boxPath.join("/") + "/" : null;
+  if (prefix) {
+    const filter = element("input");
+    filter.type = "checkbox";
+    filter.id = "nested-events-only";
+    filter.checked = nestedEventsOnly;
+    const label = element("label", " Events inside this box");
+    label.htmlFor = filter.id;
+    label.prepend(filter);
+    filter.addEventListener("change", () => {
+      nestedEventsOnly = filter.checked;
+      watchEvent = 0;
+      renderObservatory();
+    });
+    timeline.append(label);
+  }
+  const scoped = prefix && nestedEventsOnly ? report.events.filter(({source}) => source.startsWith(prefix)) : report.events;
+  if (!scoped.length) {
+    timeline.append(element("p", "No retained events inside this box."));
+    return timeline;
+  }
   const sourceLabelEl = element("label", "Event source");
   sourceLabelEl.htmlFor = "event-source";
   const selector = element("select");
@@ -1608,7 +2302,7 @@ function renderTimeline(report) {
   const all = element("option", "All events");
   all.value = "";
   selector.append(all);
-  const sources = new Set(report.events.map((event) => event.source));
+  const sources = new Set(scoped.map((event) => event.source));
   for (const source of sources) {
     const option = element("option", source);
     option.value = source;
@@ -1624,8 +2318,8 @@ function renderTimeline(report) {
   const controls = element("div", "", "trace-actions");
   controls.append(sourceLabelEl, selector);
   timeline.append(controls);
-  const events = eventFilter ? report.events.filter((event) => event.source === eventFilter) : report.events;
-  const eventIndex = Math.min(watchEvent, events.length - 1);
+  const events = eventFilter ? scoped.filter((event) => event.source === eventFilter) : scoped;
+  const eventIndex = live && !eventFilter ? events.length - 1 : Math.min(watchEvent, events.length - 1);
   const event = events[eventIndex];
   if (!event) return timeline;
   const scrub = element("input");
@@ -1644,6 +2338,10 @@ function renderTimeline(report) {
     appendField(fields, "Source", current.source);
     appendField(fields, "Key", current.key);
     appendField(fields, "Origin", current.origin);
+    if (current.identity?.component) appendField(fields, "Component", current.identity.component.replaceAll("_", " "));
+    if (current.sequence != null) appendField(fields, "Sequence", current.sequence);
+    if (current.identity?.module_path?.length) appendField(fields, "Box path", current.identity.module_path.join(" / "));
+    if (current.identity?.term_path?.length) appendField(fields, "Term path", current.identity.term_path.join(" / "));
     if (current.index != null) appendField(fields, "Step", current.index);
     appendField(fields, "Raw value", current.value?.states ? exactText(current.value) : current.value);
     for (const finding of report.findings || []) {
@@ -1734,6 +2432,7 @@ function renderWatchAuthor(report) {
     [["all", "All matching events"], ["terminal", "Terminal matching event"]]);
   const [originLabel, origin] = watchField("Origin", "watch-origin",
     (watchCatalog.origins || ["any"]).map((name) => [name, name.replaceAll("_", " ")]));
+  const [closureLabel, closure] = watchField("Close scope", "watch-scope", []);
   const submit = element("button", "Add watch");
   submit.type = "submit";
   const fill = (control, entries) => {
@@ -1756,6 +2455,9 @@ function renderWatchAuthor(report) {
     const sort = watchCatalog.sources[source.value];
     fill(frame, watchCatalog.frames.filter((item) => !item.input_sorts || item.input_sorts.includes(sort))
       .map((item) => [item.id, item.id + " · " + item.kind]));
+    const scopes = watchCatalog.source_scopes && own(watchCatalog.source_scopes, source.value)
+      ? watchCatalog.source_scopes[source.value] : [{kind: "run"}];
+    fill(closure, scopes.map((scope) => [JSON.stringify(scope), scopeLabel(scope)]));
     updatePredicates();
   };
   source.addEventListener("change", updateFrames);
@@ -1763,9 +2465,11 @@ function renderWatchAuthor(report) {
   updateFrames();
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    const hasScopes = !!watchCatalog.source_scopes;
     const defaults = (report?.findings || []).map((finding) => ({
-      schema: watchCatalog.schema, id: finding.watch_id, source: finding.source,
+      schema: hasScopes ? 2 : 1, id: finding.watch_id, source: finding.source,
       predicate: finding.property_id, frame: finding.frame, quantifier: finding.quantifier, origin: finding.origin_selector,
+      ...(hasScopes ? {scope: scopeSpec(finding.scope_selector)} : {}),
     }));
     const existing = session.watches || defaults;
     if (existing.length >= (bootstrap.limits?.watches || 16)) {
@@ -1777,12 +2481,15 @@ function renderWatchAuthor(report) {
     while (used.has("watch_" + count)) count += 1;
     showNotice("");
     commit((data) => {
-      data.watches = [...existing, {schema: watchCatalog.schema, id: "watch_" + count,
+      data.watches = [...existing, {schema: hasScopes ? 2 : 1, id: "watch_" + count,
         source: source.value, frame: frame.value, predicate: predicate.value,
-        quantifier: quantifier.value, origin: origin.value}];
+        quantifier: quantifier.value, origin: origin.value,
+        ...(hasScopes ? {scope: JSON.parse(closure.value)} : {})}];
     });
   });
-  form.append(sourceLabelEl, frameLabel, predicateLabel, quantifierLabel, originLabel, submit);
+  form.append(sourceLabelEl, frameLabel, predicateLabel, quantifierLabel, originLabel);
+  if (watchCatalog.source_scopes) form.append(closureLabel);
+  form.append(submit);
   panel.append(form);
   return panel;
 }
@@ -1791,16 +2498,38 @@ function renderObservatory() {
   const area = byId("observatory");
   const focusId = area.contains(document.activeElement) ? document.activeElement.id : null;
   area.replaceChildren();
+  const live = pending?.revision === revision ? pending : null;
+  const status = byId("observatory-live");
+  status.hidden = !live;
+  if (live) {
+    status.textContent = "Recording " + live.events.length + " events" + (live.closures.length ? " · " + live.closures.length + " scope closures" : "") + ".";
+    if (live.dropped) area.append(element("p", "The live display skipped " + live.dropped + " records. The completed report supplies the ledger."));
+    if (live.events.length) area.append(renderTimeline(live, true));
+    else area.append(element("p", "Waiting for the first observation."));
+    if (focusId) byId(focusId)?.focus({preventScroll: true});
+    return;
+  }
   const report = latestRevision === revision ? latestResult?.report : null;
   if (report) {
-    area.append(element("p", "Watch verdicts apply to the recorded run."));
+    area.append(element("p", report.interrupted_stream
+      ? "This stream stopped before its final ledger. Retained observations have an open scope."
+      : "Watch verdicts apply to the recorded run."));
     if (report.dropped_events) area.append(element("p", report.dropped_events + " events exceeded retention."));
+    if (report.dropped_boundary_events) area.append(element("p", report.dropped_boundary_events + " box-boundary events exceeded retention."));
     if (report.default_watch_selection?.omitted_sources.length) {
       area.append(element("p", "Default watches omitted for " + report.default_watch_selection.omitted_sources.join(", ") + "."));
     }
     if (report.events?.length) area.append(renderTimeline(report));
     if (report.findings?.length) for (const finding of report.findings) area.append(renderFinding(finding));
     else area.append(element("p", "No watches selected for this diagram."));
+    if (report.closures?.length) {
+      const scopes = element("details", "", "contract-row");
+      scopes.append(element("summary", "Completed observation scopes"));
+      const list = element("ul");
+      for (const closure of report.closures) list.append(element("li", scopeLabel(closure) + " · event " + closure.sequence));
+      scopes.append(list);
+      area.append(scopes);
+    }
     if (report.dependencies?.length) area.append(renderDependencies(report));
   } else {
     area.append(element("p", "Observations appear after a run."));
@@ -1820,11 +2549,14 @@ function dataRecord(value) {
 }
 
 function hasDraftShape(diagram) {
-  return dataRecord(diagram) && [1, 2].includes(diagram.schema) && dataRecord(diagram.inputs) &&
-    Array.isArray(diagram.nodes) && diagram.nodes.length <= 128 &&
+  const nodes = (items) => Array.isArray(items) && items.length <= 128 &&
+    items.every((node) => dataRecord(node) && typeof node.id === "string" && dataRecord(node.wires) &&
+      (dataRecord(node.module) || (dataRecord(node.box) && typeof node.box.id === "string" &&
+        dataRecord(node.box.inputs) && dataRecord(node.box.term))));
+  return dataRecord(diagram) && [1, 2, 3].includes(diagram.schema) && dataRecord(diagram.inputs) && nodes(diagram.nodes) &&
     (typeof diagram.output === "string" || dataRecord(diagram.output) || diagram.output === null) &&
-    diagram.nodes.every((node) => dataRecord(node) && typeof node.id === "string" && dataRecord(node.wires) &&
-      dataRecord(node.box) && typeof node.box.id === "string" && dataRecord(node.box.inputs) && dataRecord(node.box.term));
+    (diagram.schema !== 3 || (Array.isArray(diagram.definitions) && diagram.definitions.every((definition) =>
+      dataRecord(definition) && dataRecord(definition.inputs) && dataRecord(definition.outputs) && nodes(definition.nodes))));
 }
 
 function safeExactData(value) {
@@ -1838,6 +2570,7 @@ function restoreWorkspace(file, diagram) {
   const inputValues = dataRecord(file.inputs) ? file.inputs : {};
   const positions = dataRecord(file.positions) ? file.positions : {};
   const formulas = dataRecord(file.formulas) ? file.formulas : {};
+  const labels = dataRecord(file.boxLabels) ? file.boxLabels : {};
   const sources = new Set([...Object.keys(diagram.inputs), ...diagram.nodes.map(({id}) => id)]);
   const plot = dataRecord(file.plot) && typeof file.plot.input === "string" && typeof file.plot.min === "string" &&
     typeof file.plot.max === "string" && Number.isSafeInteger(file.plot.samples) ? file.plot : null;
@@ -1849,6 +2582,7 @@ function restoreWorkspace(file, diagram) {
     positions: Object.fromEntries(Object.entries(positions).filter(([id, value]) => sources.has(id) && safePosition(value))),
     formulas: Object.fromEntries(Object.entries(formulas).filter(([id, value]) =>
       sources.has(id) && typeof value === "string" && value.length <= 4000)),
+    boxLabels: Object.fromEntries(Object.entries(labels).filter(([, value]) => typeof value === "string" && value.length <= 80)),
     exampleId: examples().some((candidate) => candidate.id === file.exampleId) ? file.exampleId : null,
     plot,
     watches: Array.isArray(file.watches) ? file.watches : null,
@@ -1894,7 +2628,9 @@ async function openWorkspace(file) {
     const next = restoreWorkspace(result.workspace || {}, result.document);
     selected = null;
     wireSource = null;
+    resetGraphView();
     latestResult = null;
+    lastExact = null;
     byId("graph-viewport").scrollTo(0, 0);
     commit((data) => Object.assign(data, next));
     showNotice("Opened " + file.name + ".");
@@ -1920,10 +2656,17 @@ function setLens(next) {
 
 function draw() {
   const selectedExample = example();
+  const entered = currentView().breadcrumb.at(-1);
   byId("example-select").value = selectedExample?.id || "";
-  byId("diagram-title").textContent = selectedExample?.label || "Workspace";
-  byId("diagram-subtitle").textContent = own(captions, session.exampleId)
+  byId("diagram-title").textContent = entered ? friendlyDefinition(entered.node.module) : selectedExample?.label || "Workspace";
+  byId("diagram-subtitle").textContent = entered ? "Version " + entered.node.module.version + " · instance " + entered.node.id
+    : own(captions, session.exampleId)
     ? captions[session.exampleId] : "Explore your diagram or add more blocks.";
+  byId("layout-reset").hidden = !!entered;
+  byId("mobile-blocks").hidden = !!entered;
+  byId("import-box").hidden = !!entered;
+  renderBreadcrumb();
+  renderPalette();
   drawGraph();
   renderInputs();
   renderSelection();
@@ -1946,6 +2689,14 @@ function attachControls() {
   byId("cancel").addEventListener("click", () => stopRun(true));
   byId("palette-search").addEventListener("input", renderPalette);
   byId("example-select").addEventListener("change", (event) => loadExample(event.target.value));
+  byId("group-mode").addEventListener("click", () => {
+    selectionMode = !selectionMode;
+    groupMembers = new Set();
+    wireSource = null;
+    showNotice("");
+    drawGraph();
+  });
+  byId("group-selected").addEventListener("click", openGroupDialog);
   byId("layout-reset").addEventListener("click", () => {
     commit((data) => { data.positions = {}; }, {semantic: false});
   });
@@ -1968,6 +2719,8 @@ function attachControls() {
   byId("save").addEventListener("click", saveWorkspace);
   byId("load").addEventListener("click", () => byId("open-file").click());
   byId("open-file").addEventListener("change", (event) => openWorkspace(event.target.files[0]));
+  byId("import-box").addEventListener("click", () => byId("open-box-file").click());
+  byId("open-box-file").addEventListener("change", (event) => importBoxFile(event.target.files[0]));
   window.addEventListener("resize", () => {
     if (session) drawGraph();
   });
@@ -1979,6 +2732,13 @@ function attachControls() {
       return;
     }
     if (event.target instanceof Element && event.target.closest("input, textarea, select, dialog, [contenteditable]")) return;
+    if (event.key === "Escape" && selectionMode) {
+      selectionMode = false;
+      groupMembers = new Set();
+      drawGraph();
+      byId("group-mode").focus();
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
       event.preventDefault();
       travel(event.shiftKey ? "redo" : "undo");
@@ -2001,6 +2761,11 @@ async function initialize() {
     }
     session = exampleSession(examples()[0]);
     try {
+      const storedBoxes = JSON.parse(localStorage.getItem(libraryKey) || "[]");
+      if (Array.isArray(storedBoxes)) {
+        boxLibrary = storedBoxes.filter((item) => typeof item?.label === "string" &&
+          item.bundle?.kind === "mathloom-box-library" && dataRecord(item.bundle.root) && Array.isArray(item.bundle.definitions));
+      }
       const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
       if (saved?.kind === "mathloom-workbench" && saved.version === version && hasDraftShape(saved.document)) {
         session = restoreWorkspace(saved, saved.document);
@@ -2009,7 +2774,6 @@ async function initialize() {
       // An unreadable browser snapshot does not prevent opening a file or starter.
     }
     attachControls();
-    renderPalette();
     draw();
     scheduleRun();
   } catch (error) {

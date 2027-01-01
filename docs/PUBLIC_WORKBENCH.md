@@ -150,16 +150,37 @@ visible in the diagram. Undo and redo cover edits. Save includes exact input
 text, layout, and watch settings. Inspect can export only the canonical IR.
 
 Formula blocks compile restricted arithmetic and registered calls to typed
-terms. They support editing and inspection of the nested expression. Graph-level
-encapsulation, with explicit ports and preserved domain and chronology, is a
-separate semantic milestone. The workbench currently runs each complete
-diagram with a cooperative budget and supersedes results when values change.
+terms. They support editing and inspection of the nested expression. The
+workbench runs each complete diagram with a cooperative budget and supersedes
+results when values change. It marks the previous exact result stale while
+edits are pending or the new run has failed.
 
 Desktop and 390-pixel touch browser flows cover creating and editing a line,
 parameter changes, typed wire refusal and repair, saved-file round trips,
 Collatz trajectory and carry, and finite evidence inspection. These are
 functional tests. Newcomer task observation and assistive-technology sessions
 remain release gates.
+
+## WEFT reusable boxes
+
+Select consecutive operations and group them with a name. The resulting box
+shows its typed inputs, their bindings, and its named results. Open it to
+inspect the body and follow the breadcrumb back to its caller. Group and
+ungroup show the corresponding operation paths. Ungroup refuses to dissolve
+a watched boundary until its watch is rebound or removed.
+
+Keep a box in the local library or export its pinned definition with its
+dependencies. Each instance can bind different inputs. Revising a directly
+contained operation publishes a new definition version for that instance with
+the same typed interface. Placement, wiring, and full-DAG editing within a
+shared definition are further editor work.
+
+Inspect shows live nested event paths and the final ledger. A disconnected
+stream retains open-scope observations and the previous exact result. The
+**Transform a point** example offers exact matrix cells, a JSON disclosure,
+a Cartesian drawing, textual coordinates, and a finite squared-length watch.
+The browser checks and remaining human tasks are in WEFT_CHECKPOINTS.md and
+WEFT_USABILITY.md.
 
 ## Standalone bootstrap concept
 

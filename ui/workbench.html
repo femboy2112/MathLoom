@@ -31,6 +31,8 @@
     <aside class="library" aria-labelledby="library-title">
       <div class="library-heading">
         <h2 id="library-title">Blocks</h2>
+        <button id="import-box" class="quiet-button" type="button">Import box</button>
+        <input id="open-box-file" type="file" accept=".json,application/json" hidden>
       </div>
       <div class="library-body" id="library-body">
         <label class="sr-only" for="palette-search">Search blocks</label>
@@ -53,6 +55,12 @@
         </div>
         <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
         <div class="graph-panel">
+          <nav id="box-path" class="box-path" aria-label="Diagram path" hidden></nav>
+          <div id="group-actions" class="group-actions">
+            <button id="group-mode" class="quiet-button" aria-pressed="false" type="button">Select blocks</button>
+            <output id="group-count" hidden></output>
+            <button id="group-selected" type="button" hidden>Group selected</button>
+          </div>
           <div class="graph-toolbar">
             <span class="toolbar-label">Diagram</span>
             <span id="wire-instruction">Choose an output, then an input to wire two blocks.</span>
@@ -74,7 +82,7 @@
       <section class="plot-panel" aria-labelledby="plot-title">
         <div class="plot-heading">
           <div>
-          <h2 id="plot-title" tabindex="-1">Plot</h2>
+            <h2 id="plot-title" tabindex="-1">Plot</h2>
             <p id="plot-description"></p>
           </div>
           <span id="plot-label" class="figure-tag" hidden></span>
@@ -118,6 +126,7 @@
         </section>
         <section class="control-panel" aria-labelledby="observatory-title">
           <h2 id="observatory-title">Observatory</h2>
+          <p id="observatory-live" class="live-observations" role="status" hidden></p>
           <div id="observatory"></div>
         </section>
       </div>

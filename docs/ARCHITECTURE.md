@@ -64,6 +64,13 @@ Collatz carry and trace roles. Named graph results can refer to several sources.
 Product components use explicit projection nodes. The semantic document format
 specifies the supported encodings and v1 migration.
 
+WEFT's v3 document explicitly binds reusable definitions to instances. A versioned
+definition contains its local DAG and named port interface. An instance pins
+the definition digest and supplies its own external wires. Hierarchical
+evaluation visits the caller's schedule in order and executes a module's
+entire local schedule at its position. A port reference selects one declared
+output. Definition registry order and editor layout have independent roles.
+
 ## Category-aware graph compiler
 
 - Composition: connect outputs to matching inputs; preserve semantic side conditions.
@@ -102,6 +109,10 @@ The workbench app speaks the versioned local API in WORKBENCH_API.md. The Python
 runtime loads only registered operations and runs exact evaluation beside
 bounded observation. A separate browser presentation record stores node
 positions and user controls around the canonical document.
+
+The editor delegates grouping, revision, and import validation to the kernel.
+Live observation uses a bounded local transport and a final scope-aware ledger.
+The server and browser both correlate messages with an execution identity.
 
 Backend independence is mandatory. Exact rational/integer native kernel first,
 symbolic and numerical backends later. Explicit conversion/approximation nodes;

@@ -1,0 +1,530 @@
+{
+  "schema": 3,
+  "primitive_set": "mathloom.core.v1",
+  "inputs": {
+    "x": "Q",
+    "y": "Q",
+    "matrix": {
+      "product": [
+        {
+          "product": [
+            "Q",
+            "Q"
+          ]
+        },
+        {
+          "product": [
+            "Q",
+            "Q"
+          ]
+        }
+      ]
+    }
+  },
+  "nodes": [
+    {
+      "id": "point",
+      "wires": {
+        "x": "x",
+        "y": "y"
+      },
+      "box": {
+        "id": "point",
+        "inputs": {
+          "x": "Q",
+          "y": "Q"
+        },
+        "term": {
+          "kind": "call",
+          "sort": {
+            "product": [
+              "Q",
+              "Q"
+            ]
+          },
+          "primitive": "pair",
+          "args": [
+            {
+              "kind": "input",
+              "sort": "Q",
+              "name": "x"
+            },
+            {
+              "kind": "input",
+              "sort": "Q",
+              "name": "y"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "apply_matrix",
+      "wires": {
+        "matrix": "matrix",
+        "vector": "point"
+      },
+      "module": {
+        "id": "apply_matrix_2d",
+        "version": 1,
+        "sha256": "13d509c446468fd1ef1108cd1a7f30358119131b54fa21301aa967d8b078cb31"
+      }
+    },
+    {
+      "id": "length_change",
+      "wires": {
+        "x": "x",
+        "y": "y",
+        "u": {
+          "node": "apply_matrix",
+          "port": "x"
+        },
+        "v": {
+          "node": "apply_matrix",
+          "port": "y"
+        }
+      },
+      "box": {
+        "id": "length_change",
+        "inputs": {
+          "x": "Q",
+          "y": "Q",
+          "u": "Q",
+          "v": "Q"
+        },
+        "term": {
+          "kind": "call",
+          "sort": "Q",
+          "primitive": "sub",
+          "args": [
+            {
+              "kind": "call",
+              "sort": "Q",
+              "primitive": "add",
+              "args": [
+                {
+                  "kind": "call",
+                  "sort": "Q",
+                  "primitive": "mul",
+                  "args": [
+                    {
+                      "kind": "input",
+                      "sort": "Q",
+                      "name": "u"
+                    },
+                    {
+                      "kind": "input",
+                      "sort": "Q",
+                      "name": "u"
+                    }
+                  ]
+                },
+                {
+                  "kind": "call",
+                  "sort": "Q",
+                  "primitive": "mul",
+                  "args": [
+                    {
+                      "kind": "input",
+                      "sort": "Q",
+                      "name": "v"
+                    },
+                    {
+                      "kind": "input",
+                      "sort": "Q",
+                      "name": "v"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "call",
+              "sort": "Q",
+              "primitive": "add",
+              "args": [
+                {
+                  "kind": "call",
+                  "sort": "Q",
+                  "primitive": "mul",
+                  "args": [
+                    {
+                      "kind": "input",
+                      "sort": "Q",
+                      "name": "x"
+                    },
+                    {
+                      "kind": "input",
+                      "sort": "Q",
+                      "name": "x"
+                    }
+                  ]
+                },
+                {
+                  "kind": "call",
+                  "sort": "Q",
+                  "primitive": "mul",
+                  "args": [
+                    {
+                      "kind": "input",
+                      "sort": "Q",
+                      "name": "y"
+                    },
+                    {
+                      "kind": "input",
+                      "sort": "Q",
+                      "name": "y"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "output": {
+    "named": {
+      "x": {
+        "node": "apply_matrix",
+        "port": "x"
+      },
+      "y": {
+        "node": "apply_matrix",
+        "port": "y"
+      }
+    }
+  },
+  "definitions": [
+    {
+      "id": "apply_matrix_2d",
+      "version": 1,
+      "sha256": "13d509c446468fd1ef1108cd1a7f30358119131b54fa21301aa967d8b078cb31",
+      "inputs": {
+        "matrix": {
+          "product": [
+            {
+              "product": [
+                "Q",
+                "Q"
+              ]
+            },
+            {
+              "product": [
+                "Q",
+                "Q"
+              ]
+            }
+          ]
+        },
+        "vector": {
+          "product": [
+            "Q",
+            "Q"
+          ]
+        }
+      },
+      "nodes": [
+        {
+          "id": "row_x",
+          "wires": {
+            "m": "matrix"
+          },
+          "box": {
+            "id": "row_x",
+            "inputs": {
+              "m": {
+                "product": [
+                  {
+                    "product": [
+                      "Q",
+                      "Q"
+                    ]
+                  },
+                  {
+                    "product": [
+                      "Q",
+                      "Q"
+                    ]
+                  }
+                ]
+              }
+            },
+            "term": {
+              "kind": "call",
+              "sort": {
+                "product": [
+                  "Q",
+                  "Q"
+                ]
+              },
+              "primitive": "first",
+              "args": [
+                {
+                  "kind": "input",
+                  "sort": {
+                    "product": [
+                      {
+                        "product": [
+                          "Q",
+                          "Q"
+                        ]
+                      },
+                      {
+                        "product": [
+                          "Q",
+                          "Q"
+                        ]
+                      }
+                    ]
+                  },
+                  "name": "m"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "row_y",
+          "wires": {
+            "m": "matrix"
+          },
+          "box": {
+            "id": "row_y",
+            "inputs": {
+              "m": {
+                "product": [
+                  {
+                    "product": [
+                      "Q",
+                      "Q"
+                    ]
+                  },
+                  {
+                    "product": [
+                      "Q",
+                      "Q"
+                    ]
+                  }
+                ]
+              }
+            },
+            "term": {
+              "kind": "call",
+              "sort": {
+                "product": [
+                  "Q",
+                  "Q"
+                ]
+              },
+              "primitive": "second",
+              "args": [
+                {
+                  "kind": "input",
+                  "sort": {
+                    "product": [
+                      {
+                        "product": [
+                          "Q",
+                          "Q"
+                        ]
+                      },
+                      {
+                        "product": [
+                          "Q",
+                          "Q"
+                        ]
+                      }
+                    ]
+                  },
+                  "name": "m"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "project_x",
+          "wires": {
+            "row": "row_x",
+            "vector": "vector"
+          },
+          "module": {
+            "id": "dot_2d",
+            "version": 1,
+            "sha256": "0ffb07ed37ab111d3364e8b16748faa9c44539117d0d6b04bf3ddda66d70abb5"
+          }
+        },
+        {
+          "id": "project_y",
+          "wires": {
+            "row": "row_y",
+            "vector": "vector"
+          },
+          "module": {
+            "id": "dot_2d",
+            "version": 1,
+            "sha256": "0ffb07ed37ab111d3364e8b16748faa9c44539117d0d6b04bf3ddda66d70abb5"
+          }
+        }
+      ],
+      "outputs": {
+        "x": {
+          "sort": "Q",
+          "source": {
+            "node": "project_x",
+            "port": "value"
+          }
+        },
+        "y": {
+          "sort": "Q",
+          "source": {
+            "node": "project_y",
+            "port": "value"
+          }
+        }
+      }
+    },
+    {
+      "id": "dot_2d",
+      "version": 1,
+      "sha256": "0ffb07ed37ab111d3364e8b16748faa9c44539117d0d6b04bf3ddda66d70abb5",
+      "inputs": {
+        "row": {
+          "product": [
+            "Q",
+            "Q"
+          ]
+        },
+        "vector": {
+          "product": [
+            "Q",
+            "Q"
+          ]
+        }
+      },
+      "nodes": [
+        {
+          "id": "dot",
+          "wires": {
+            "row": "row",
+            "vector": "vector"
+          },
+          "box": {
+            "id": "dot",
+            "inputs": {
+              "row": {
+                "product": [
+                  "Q",
+                  "Q"
+                ]
+              },
+              "vector": {
+                "product": [
+                  "Q",
+                  "Q"
+                ]
+              }
+            },
+            "term": {
+              "kind": "call",
+              "sort": "Q",
+              "primitive": "add",
+              "args": [
+                {
+                  "kind": "call",
+                  "sort": "Q",
+                  "primitive": "mul",
+                  "args": [
+                    {
+                      "kind": "call",
+                      "sort": "Q",
+                      "primitive": "first",
+                      "args": [
+                        {
+                          "kind": "input",
+                          "sort": {
+                            "product": [
+                              "Q",
+                              "Q"
+                            ]
+                          },
+                          "name": "row"
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "call",
+                      "sort": "Q",
+                      "primitive": "first",
+                      "args": [
+                        {
+                          "kind": "input",
+                          "sort": {
+                            "product": [
+                              "Q",
+                              "Q"
+                            ]
+                          },
+                          "name": "vector"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "kind": "call",
+                  "sort": "Q",
+                  "primitive": "mul",
+                  "args": [
+                    {
+                      "kind": "call",
+                      "sort": "Q",
+                      "primitive": "second",
+                      "args": [
+                        {
+                          "kind": "input",
+                          "sort": {
+                            "product": [
+                              "Q",
+                              "Q"
+                            ]
+                          },
+                          "name": "row"
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "call",
+                      "sort": "Q",
+                      "primitive": "second",
+                      "args": [
+                        {
+                          "kind": "input",
+                          "sort": {
+                            "product": [
+                              "Q",
+                              "Q"
+                            ]
+                          },
+                          "name": "vector"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": {
+        "value": {
+          "sort": "Q",
+          "source": "dot"
+        }
+      }
+    }
+  ]
+}
